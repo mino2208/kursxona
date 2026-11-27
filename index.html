@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="uz">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Kursxona — o'quv markazini boshqarish tizimi: guruhlar, davomat, to'lovlar, ish haqi, lidlar." />
+    <meta name="theme-color" content="#14110f" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <title>Kursxona — o'quv markazi boshqaruvi</title>
+    <script>
+      // Mavzuni sahifa chizilishidan oldin qo'llash (oq "chaqnash" bo'lmasin)
+      try {
+        var t = localStorage.getItem('kursxona:theme') || 'system'
+        var d = t === 'dark' || (t === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+        document.documentElement.dataset.theme = d ? 'dark' : 'light'
+      } catch (e) {}
+    </script>
+    <style>
+      /* Yuklanish paytidagi oddiy ko'rinish (ilova yuklanguncha) */
+      #boot { min-height: 100vh; display: grid; place-items: center; font: 15px system-ui, sans-serif; color: #63656f; }
+      #boot i { width: 22px; height: 22px; border-radius: 50%; border: 2.5px solid #dfe0e8; border-top-color: #1d2bd8; animation: s .8s linear infinite; display: block; margin: 0 auto 10px; }
+      @keyframes s { to { transform: rotate(360deg) } }
+      html[data-theme=dark] body { background: #0d0e18; }
+      html[data-theme=dark] #boot { color: #a0a2b5; }
+    </style>
+  </head>
+  <body>
+    <div id="root"><div id="boot"><div><i></i>Kursxona yuklanmoqda…</div></div></div>
+    <noscript>Kursxona ishlashi uchun brauzerda JavaScript yoqilgan bo'lishi kerak.</noscript>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

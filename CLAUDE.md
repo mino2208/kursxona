@@ -1,0 +1,82 @@
+# Kursxona — o'quv markazi boshqaruv tizimi
+
+Bu loyiha claude.ai suhbatida boshlangan va Claude Code'da davom ettirish uchun shu papkaga ko'chirilgan. Quyida o'sha suhbatning to'liq konteksti.
+
+## Foydalanuvchi va ish uslubi
+
+- Foydalanuvchi dasturlash o'qituvchisi; Ubuntu va git ishlatadi. **O'zbek tilida (lotin) yozadi — javoblarni o'zbek tilida bering.**
+- Asosiy talab: "umuman kamchiliklari bo'lmasin". Har bir o'zgarishdan keyin `npm run lint`, `npm test`, `npm run build` va brauzerda (kompyuter + telefon o'lchami, tungi rejim, konsolda xato yo'qligi) tekshiring.
+- UI matnlari va kod izohlari o'zbek tilida. Yangi matnlar ham shu uslubda bo'lsin.
+
+## Qisqa tarix
+
+1. Avval PostgreSQL ma'lumotlar bazasi sxemasi loyihalandi: **29 jadval, 6 modul** (org — tashkilot va xodimlar, edu — o'quv jarayoni, stu — o'quvchilar, ass — baholash, fin — moliya, crm — marketing va aloqa).
+2. So'ng shu sxema asosida to'liq ishlaydigan **Vite + React** ilova qilindi (shu papka). Server yo'q: ma'lumotlar brauzerda saqlanadi, sxemaning barcha cheklovlari (NOT NULL, UNIQUE, FK, CHECK, CASCADE/RESTRICT) brauzerning o'zida tekshiriladi.
+3. Eng so'nggi tuzatishlar: grafiklarda oy qisqartmalari (`MONTHS_SHORT`: Iyun/Iyul farqlanadi); demo ma'lumotlar iqtisodi qayta sozlandi (kurs narxlari, Aziza Qodirova foizli ish haqiga o'tdi, ijara) — 6 oylik natija demo qaysi kuni yaratilmasin foydada chiqadi.
+4. ER-chizma (whiteboard) va `db/kursxona-schema.sql` tayyorlandi. SQL haqiqiy PostgreSQL'da (PGlite) tekshirilgan: 29 jadval, 53 FK, 10 ta ON DELETE CASCADE; ilovaning demo ma'lumotli eksporti ham xatosiz yuklanadi.
+
+## Buyruqlar
+
+```bash
+npm install
+npm run dev        # http://localhost:5173  (tarmoqdan: npm run dev -- --host)
+npm test           # node --test tests/*.test.js — 14 ta test
+npm run lint       # ESLint: React + React Hooks (v7) qoidalari
+npm run build      # dist/
+npm run preview    # build'ni tekshirish (http://localhost:4173)
+```
+
+Node 20+ kerak (react-router 7 talabi).
+
+## Arxitektura
+
+- `src/db/schema.js` — 29 jadval ta'rifi ("nom|tur|bayroqlar|yorliq" DSL), `ENUMS`, `ENUM_LABELS`, `CHECKS`, `UNIQUE_MSG`, `TABLES`, `REFS`, `TABLE_ORDER` (FK bo'yicha topologik tartib). PostgreSQL sxemasining aynan nusxasi — sxemani o'zgartirsangiz `db/kursxona-schema.sql` ni ham `src/db/sql.js` orqali qayta yarating.
+- `src/db/store.js` — o'zgarmas (immutable) xotira bazasi: `transaction()` (xatoda rollback), `insert/update/updateWhere/remove/removeWhere`, `blockersOf`, `setMeta`, `updateSettings`, `exportData/importData`, audit jurnali (5000 dan oshsa 4000 tagacha qisqaradi, parol xeshi yozilmaydi). Xatolar — `DbError` (`field`, `code`) bilan, o'zbekcha xabar.
+- `src/db/persist.js` — saqlash: IndexedDB (`t:<jadval>`, `meta`, `seq` kalitlari) → localStorage → xotira; kechiktirilgan yozish; `BroadcastChannel` bilan bir nechta oyna sinxroni.
+- `src/db/hooks.js`, `src/db/lookups.js` — `useSyncExternalStore` asosidagi hooklar (`useTable`, `useMeta`, `useScope` — filial va o'qituvchi bo'yicha cheklash).
+- `src/db/seed.js` — demo ma'lumotlar (deterministik tasodif, bugungi sanaga nisbatan) va toza boshlash. `DEMO_ACCOUNTS` shu yerda.
+- `src/db/sql.js` — PostgreSQL eksport: `schemaSQL`, `dataSQL`, `foreignKeysSQL`, `fullSQL`.
+- `src/logic/` — React'siz biznes mantiq:
+  - `finance.js` — to'lovlarni FIFO taqsimlash (avval ko'rsatilgan hisob, ortig'i umumiy), balans = to'lovlar − hisoblar, oylik hisob yaratish (kunlar bo'yicha proratsiya, 1000 ga yaxlitlash, chegirma).
+  - `academic.js` — darslarni 28 kun oldinga yaratish (`LESSON_HORIZON_DAYS`, `meta.lessonsUntil`), xona/o'qituvchi to'qnashuvi, guruh sig'imi, davomat, sertifikat raqami `KX-YYYY-NNNN`.
+  - `salary.js` — ish haqi: belgilangan (fixed), foizli (guruhning to'langan tushumidan), soatbay.
+  - `crm.js` — lid tarixi, lid → o'quvchi, xabarnomalar (ilova ichida, Telegram Bot API, SMS `sms:` havolasi orqali).
+  - `auth.js` — sof JS SHA-256 parol xeshi (`sha256$300$salt$hash`), kirish, oxirgi administratorni himoya qilish.
+- `src/lib/` — `dates.js` (lokal ISO sanalar — UTC xatolaridan saqlaydi), `format.js` (so'm, sana, telefon), `permissions.js` (`hasPerm`; maxsus kalitlar: `*`, `all_branches`, `own_groups_only`, `cabinet`), `sha256.js`, `download.js`, `theme.js`.
+- `src/context/` — `UI.jsx` (toast, tasdiqlash oynasi), `Auth.jsx` (sessiya: localStorage `kursxona:session`, filial `kursxona:branch`; mavzu `kursxona:theme`).
+- `src/components/` — `Layout` (yon menyu, Ctrl+K qidiruv, filial tanlash, bildirishnomalar), `DataTable` (qidiruv, saralash, sahifalash, CSV, telefonda kartochka), `Modal`, `Form`, `Charts`, `ui`.
+- `src/forms/`, `src/pages/` — oynalar va sahifalar (HashRouter, lazy yuklash). `src/nav.js` — menyu va ruxsatlar.
+- `src/styles/app.css` — dizayn tizimi: oq/qora (#14110f) + ultramarin (#1d2bd8), modul ranglari, Spectral (sarlavhalar) + Inter, raqamlar uchun JetBrains Mono. Tungi rejim `data-theme`. Moslashuv: ≤1024px yon menyu tortma, ≤640px jadval → kartochka, oynalar pastdan chiqadi. "Bugungi taxta" (xonalar vaqt chizig'i) — bosh sahifaning asosiy elementi.
+
+## Konventsiyalar
+
+- Har bir yozish `transaction()` ichida; foydalanuvchiga ko'rinadigan xatolar o'zbekcha.
+- Pul — so'mda, `fmtMoney`; sanalar faqat `lib/dates.js` orqali.
+- React 19 + `eslint-plugin-react-hooks` v7: effekt ichida `setState` o'rniga render paytida "oldingi qiymat" bilan sinxronlash usuli ishlatilgan — lint toza turishi shart.
+- Yangi biznes qoidaga `tests/logic.test.js` ga test qo'shing.
+
+## Demo hisoblar (demo rejimda kirish sahifasida bir bosishda kiriladi)
+
+| Rol | Telefon | Parol |
+|---|---|---|
+| Administrator (Dilshod Karimov) | +998 90 000 00 01 | admin123 |
+| Menejer | +998 90 000 00 02 | menejer123 |
+| Kassir | +998 90 000 00 03 | kassir123 |
+| O'qituvchi (Jasur Toshmatov) | +998 90 000 00 04 | ustoz123 |
+| O'quvchi (Asilbek Olimov) | +998 90 000 00 10 | talaba123 |
+
+## Cheklovlar (ma'lum)
+
+- Ma'lumotlar har bir brauzerda alohida. Zaxira: Sozlamalar → JSON; PostgreSQL uchun: Sozlamalar → .sql eksport.
+- Telegram bot tokeni brauzerda saqlanadi; SMS — telefonning SMS ilovasi orqali (shlyuz yo'q).
+- Serverda tekshiruv yo'q — bir nechta xodim bitta bazada ishlashi uchun backend kerak.
+
+## Keyingi qadam (taklif qilingan)
+
+Node.js + PostgreSQL server: `db/kursxona-schema.sql` asosida API (autentifikatsiya, filial/rol bo'yicha ruxsatlar, hozirgi `src/logic/*` qoidalarini serverga ko'chirish), frontend `store.js` ni API bilan almashtirish, so'ng joylashtirish. Boshlashdan oldin foydalanuvchi bilan kelishib oling.
+
+## Havolalar (claude.ai)
+
+- Jonli demo: https://claude.ai/artifact/RXs7HVff8RxwsrDH8LAyBe
+- SQL chizmasi (whiteboard): https://claude.ai/artifact/Te67mbEPFXu7L8wdr3VgLY
+- Ma'lumotlar bazasi sxemasi hujjati: https://claude.ai/artifact/5spVKhfJoDcxCmNkb13zHh

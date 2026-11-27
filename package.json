@@ -9,13 +9,16 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "node --test tests/*.test.js",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "server": "node server/index.js",
+    "start": "vite build && node server/index.js"
   },
   "dependencies": {
     "@fontsource/inter": "^5.3.0",
     "@fontsource/jetbrains-mono": "^5.3.0",
     "@fontsource/spectral": "^5.3.0",
     "lucide-react": "^1.81.0",
+    "pg": "^8.23.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.7"

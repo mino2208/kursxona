@@ -1,0 +1,113 @@
+// HTTP yordamchilari: JSON javob, so'rov tanasini o'qish, statik fayllar (dist/).
+import { createReadStream } from 'node:fs'
+import { stat } from 'node:fs/promises'
+import path from 'node:path'
+
+export const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'same-origin',
+  'Cross-Origin-Opener-Policy': 'same-origin',
+}
+
+export class HttpError extends Error {
+  constructor(status, message, extra = {}) {
+    super(message)
+    this.status = status
+    this.extra = extra
+  }
+}
+
+export function sendJSON(res, status, data, headers = {}) {
+  const body = JSON.stringify(data)
+  res.writeHead(status, {
+    ...SECURITY_HEADERS,
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'Content-Length': Buffer.byteLength(body),
+    ...headers,
+  })
+  res.end(body)
+}
+
+/** JSON tanani o'qiydi; hajm chegarasi oshsa 413 */
+export function readJSON(req, limit = 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    const type = String(req.headers['content-type'] || '')
+    if (!type.startsWith('application/json')) return reject(new HttpError(415, "So'rov JSON formatida bo'lishi kerak"))
+    let size = 0
+    const chunks = []
+    req.on('data', (c) => {
+      size += c.length
+      if (size > limit) {
+        reject(new HttpError(413, "So'rov hajmi juda katta"))
+        req.destroy()
+        return
+      }
+      chunks.push(c)
+    })
+    req.on('end', () => {
+      if (!chunks.length) return resolve({})
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')))
+      } catch {
+        reject(new HttpError(400, "JSON noto'g'ri"))
+      }
+    })
+    req.on('error', reject)
+  })
+}
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.json': 'application/json; charset=utf-8',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.txt': 'text/plain; charset=utf-8',
+  '.webmanifest': 'application/manifest+json',
+}
+
+/** dist/ papkasidan fayl beradi. Topilmasa index.html (HashRouter uchun yetarli). */
+export function staticHandler(root) {
+  const base = path.resolve(root)
+  return async function serveStatic(req, res) {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return false
+    let rel
+    try {
+      rel = decodeURIComponent(new URL(req.url, 'http://x').pathname)
+    } catch {
+      return false
+    }
+    if (rel.includes('\0')) return false
+    let file = path.join(base, rel)
+    // Papkadan tashqariga chiqishga yo'l qo'yilmaydi
+    if (file !== base && !file.startsWith(base + path.sep)) return false
+    let st = await stat(file).catch(() => null)
+    if (st?.isDirectory()) {
+      file = path.join(file, 'index.html')
+      st = await stat(file).catch(() => null)
+    }
+    if (!st?.isFile()) {
+      if (path.extname(rel)) return false // yo'q fayl (masalan, /assets/x.js) — 404
+      file = path.join(base, 'index.html')
+      st = await stat(file).catch(() => null)
+      if (!st?.isFile()) return false
+    }
+    const ext = path.extname(file).toLowerCase()
+    const immutable = file.startsWith(path.join(base, 'assets') + path.sep)
+    res.writeHead(200, {
+      ...SECURITY_HEADERS,
+      'Content-Type': MIME[ext] || 'application/octet-stream',
+      'Content-Length': st.size,
+      'Cache-Control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
+    })
+    if (req.method === 'HEAD') return res.end(), true
+    createReadStream(file).pipe(res)
+    return true
+  }
+}

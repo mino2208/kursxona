@@ -4,7 +4,13 @@
 
 import { TABLES, TABLE, REFS, UNIQUE_MSG, TABLE_ORDER } from './schema.js'
 import { isISODate } from '../lib/dates.js'
-import * as persist from './persist.js'
+import * as browserPersist from './persist.js'
+
+// Saqlash qatlami: brauzerda — IndexedDB (persist.js), serverda — PostgreSQL adapteri.
+let persist = browserPersist
+export function setPersistence(adapter) {
+  persist = adapter
+}
 
 export class DbError extends Error {
   constructor(message, opts = {}) {
@@ -444,6 +450,20 @@ export function initStore() {
     })()
   }
   return initPromise
+}
+
+/** Tashqaridan (server bazasidan) o'qilgan holatni saqlamasdan o'rnatadi */
+export function loadState(data) {
+  if (draft) throw new Error('Tranzaksiya paytida holatni almashtirib bo‘lmaydi')
+  state = normalizeLoaded(data)
+  emit()
+}
+
+/** Oldingi holatga qaytaradi (masalan, PostgreSQL'ga yozish muvaffaqiyatsiz bo'lsa) */
+export function restoreState(prev) {
+  draft = null
+  state = prev
+  emit()
 }
 
 /** Butun holatni almashtiradi (demo, toza boshlash, import) */

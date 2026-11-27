@@ -7,7 +7,6 @@ import pg from 'pg'
 import { TABLES, TABLE, TABLE_ORDER } from '../src/db/schema.js'
 import { schemaSQL, foreignKeysSQL } from '../src/db/sql.js'
 
-export const SCHEMA_VERSION = 1
 
 // Vaqt belgilari bazada UTC bo'yicha saqlanadi (timestamp without time zone).
 const toISO = (v) => new Date(v.replace(' ', 'T') + 'Z').toISOString()
@@ -49,25 +48,54 @@ async function tx(pool, fn) {
   }
 }
 
-/** Bo'sh bazada barcha jadvallarni yaratadi; mavjud bo'lsa versiyani tekshiradi */
+// Migratsiyalar: versiya → SQL. Faqat serverga tegishli jadvallar (29 ta asosiy jadval schema.js da).
+// Yangi o'zgarish = yangi versiya; eskilarini hech qachon o'zgartirmang.
+const MIGRATIONS = {
+  2: `
+    CREATE TABLE app_sessions (
+      token_hash   text PRIMARY KEY,
+      user_id      int NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at   timestamp NOT NULL DEFAULT now(),
+      last_seen_at timestamp NOT NULL DEFAULT now(),
+      expires_at   timestamp NOT NULL,
+      ip           text,
+      user_agent   text
+    );
+    CREATE INDEX idx_app_sessions_user ON app_sessions(user_id);
+  `,
+}
+export const SCHEMA_VERSION = Math.max(1, ...Object.keys(MIGRATIONS).map(Number))
+
+/** Bo'sh bazada barcha jadvallarni yaratadi; mavjud bo'lsa yetishmagan migratsiyalarni qo'llaydi */
 export async function ensureSchema(pool) {
-  const { rows } = await pool.query("SELECT to_regclass('public.app_meta') AS t")
-  if (rows[0].t) {
-    const v = await pool.query("SELECT value FROM app_meta WHERE key = 'schema_version'")
-    const ver = Number(v.rows[0]?.value)
-    if (ver !== SCHEMA_VERSION) {
-      throw new Error(`Baza sxemasi versiyasi ${ver}, server kutgani ${SCHEMA_VERSION}. Migratsiya kerak.`)
+  return tx(pool, async (c) => {
+    // Bir vaqtda ikki server ishga tushsa ham migratsiya bir marta bajarilsin
+    await c.query('SELECT pg_advisory_xact_lock(20261126)')
+    const { rows } = await c.query("SELECT to_regclass('public.app_meta') AS t")
+    let ver = 0
+    let created = false
+    if (rows[0].t) {
+      const v = await c.query("SELECT value FROM app_meta WHERE key = 'schema_version'")
+      ver = Number(v.rows[0]?.value) || 0
+      if (ver > SCHEMA_VERSION) {
+        throw new Error(`Baza sxemasi versiyasi (${ver}) serverdan yangiroq (${SCHEMA_VERSION}). Serverni yangilang.`)
+      }
+    } else {
+      const fk = foreignKeysSQL().replace(/^(ALTER TABLE .*?)(;)$/gm, '$1 DEFERRABLE INITIALLY DEFERRED;')
+      await c.query(schemaSQL())
+      await c.query(fk)
+      await c.query('CREATE TABLE app_meta (key text PRIMARY KEY, value jsonb NOT NULL)')
+      ver = 1
+      created = true
     }
-    return false
-  }
-  const fk = foreignKeysSQL().replace(/^(ALTER TABLE .*?)(;)$/gm, '$1 DEFERRABLE INITIALLY DEFERRED;')
-  await tx(pool, async (c) => {
-    await c.query(schemaSQL())
-    await c.query(fk)
-    await c.query('CREATE TABLE app_meta (key text PRIMARY KEY, value jsonb NOT NULL)')
-    await c.query("INSERT INTO app_meta (key, value) VALUES ('schema_version', $1)", [JSON.stringify(SCHEMA_VERSION)])
+    const from = ver
+    for (let v = ver + 1; v <= SCHEMA_VERSION; v++) await c.query(MIGRATIONS[v])
+    await c.query(
+      "INSERT INTO app_meta (key, value) VALUES ('schema_version', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+      [JSON.stringify(SCHEMA_VERSION)],
+    )
+    return { created, migratedFrom: from }
   })
-  return true
 }
 
 /** Butun bazani store.loadState() uchun mos ko'rinishda o'qiydi */

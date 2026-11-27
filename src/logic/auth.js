@@ -4,22 +4,32 @@ import { rows, find, update, insert, transaction, DbError } from '../db/store.js
 
 const ITER = 300
 
-function derive(password, salt, iter) {
+/** Eski (brauzer) xesh: sha256$ITER$salt$hash. Serverda faqat tekshirish uchun ishlatiladi. */
+export function deriveLegacy(password, salt, iter) {
   let h = sha256(salt + ':' + password)
   for (let i = 1; i < iter; i++) h = sha256(h + salt)
   return h
 }
 
+// Serverda kuchliroq xeshlovchi (scrypt) o'rnatiladi: setPasswordHasher({ hash, verify }).
+// Brauzerda (serversiz rejim) sof JS sha256 ishlatiladi.
+let hasher = null
+export function setPasswordHasher(h) {
+  hasher = h
+}
+
 export function hashPassword(password) {
+  if (hasher) return hasher.hash(String(password))
   const salt = randomHex(12)
-  return `sha256$${ITER}$${salt}$${derive(password, salt, ITER)}`
+  return `sha256$${ITER}$${salt}$${deriveLegacy(password, salt, ITER)}`
 }
 
 export function verifyPassword(password, stored) {
   if (!stored || typeof stored !== 'string') return false
+  if (hasher) return hasher.verify(String(password), stored)
   const [algo, iter, salt, hash] = stored.split('$')
   if (algo !== 'sha256' || !salt || !hash) return false
-  return derive(password, salt, Number(iter) || 1) === hash
+  return deriveLegacy(password, salt, Number(iter) || 1) === hash
 }
 
 export function validatePassword(pw) {

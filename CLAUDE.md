@@ -20,7 +20,7 @@ Bu loyiha claude.ai suhbatida boshlangan va Claude Code'da davom ettirish uchun 
 ```bash
 npm install
 npm run dev        # http://localhost:5173  (tarmoqdan: npm run dev -- --host)
-npm test           # node --test tests/*.test.js — 20 ta test (6 tasi server, kursxona_test bazasi kerak)
+npm test           # node --test tests/*.test.js — 31 ta test (17 tasi server; kursxona_test* bazalari avtomatik)
 npm run lint       # ESLint: React + React Hooks (v7) qoidalari
 npm run build      # dist/
 npm run preview    # build'ni tekshirish (http://localhost:4173)
@@ -33,6 +33,7 @@ Node 20+ kerak (react-router 7 talabi).
 ```bash
 npm run server     # node server/index.js — API + dist/ bitta portda: http://localhost:8080
 npm start          # build + server
+npm run cli -- yordam   # holat | demo | import f.json | export f.json | parol +998... (server to'xtatilgan holda)
 ```
 
 - PostgreSQL 18, lokal unix socket, peer autentifikatsiya (rol `mayor`, parolsiz). Bazalar: **`kursxona_app`** (ilova), **`kursxona_test`** (testlar har safar `public` sxemani tozalaydi).
@@ -40,7 +41,13 @@ npm start          # build + server
 - `server/pg.js` — sxemani `schema.js` + `sql.js` dan yaratadi (FK'lar `DEFERRABLE INITIALLY DEFERRED`), `app_meta` (schema_version, meta, seq), yuklash, `diffState` → `writeDiff` (o'zgargan qatorlar bitta SQL tranzaksiyada), `writeFull` (import/demo). Vaqtlar UTC'da.
 - `server/engine.js` — o'sha `store.js` + `logic/*` serverda; `run(actorId, fn)` navbat bilan bajaradi, PG xato bersa `restoreState` bilan orqaga qaytaradi; `runExclusive` — import/demo.
 - `store.js` da `setPersistence(adapter)`, `loadState`, `restoreState` — brauzerda IndexedDB, serverda PG adapteri.
-- Bosqichlar: 1) asos ✅ 2) kirish/sessiya 3) ruxsat bo'yicha o'qish + jonli yangilanish 4) yozuvlarni server buyruqlariga o'tkazish 5) Telegram/import/demo serverda 6) systemd, pg_dump zaxira, tarmoqdan kirish.
+- Bitta bazada bitta jarayon: server/CLI `pg_try_advisory_lock` oladi (server holatni xotirada ushlaydi).
+- Migratsiyalar: `server/pg.js` → `MIGRATIONS` (v2: `app_sessions`). Eskilarini o'zgartirmang, yangi versiya qo'shing.
+- `server/auth.js` — `GET /api/session`, `POST /api/login|logout|setup`. Sessiya: httpOnly `kx_session` kuki (SameSite=Lax, https'da Secure), bazada token SHA-256 xeshi, 30 kun (sirpanuvchi). Limit: telefon bo'yicha 5 xato/15 daq, IP bo'yicha 30 (urinish tekshiruvdan OLDIN sanaladi). Lokal proksi orqali kelsa IP `CF-Connecting-IP`/`X-Forwarded-For` dan.
+- `server/password.js` — scrypt (`scrypt$N$r$p$salt$hash`); eski `sha256$300$…` qabul qilinadi va kirishda yangilanadi. `logic/auth.js` → `setPasswordHasher` (serverda scrypt, brauzerda sha256).
+- CSRF: o'zgartiruvchi `/api/*` so'rovlarda `Origin` Host bilan mos bo'lishi shart + faqat `application/json`.
+- Testlar: `tests/helpers/pgtest.js` — har test fayliga alohida baza (`kursxona_test`, `kursxona_test_auth`), node --test fayllarni parallel ishlatadi.
+- Bosqichlar: 1) asos ✅ 2) kirish/sessiya ✅ (frontend hali ulanmagan — 3-bosqichda) 3) ruxsat bo'yicha o'qish + jonli yangilanish 4) yozuvlarni server buyruqlariga o'tkazish 5) Telegram/import/demo serverda 6) systemd, pg_dump zaxira, tarmoqdan kirish.
 
 ## Arxitektura
 

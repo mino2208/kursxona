@@ -11,7 +11,8 @@
     "test": "node --test tests/*.test.js",
     "lint": "eslint .",
     "server": "node server/index.js",
-    "start": "vite build && node server/index.js"
+    "start": "vite build && node server/index.js",
+    "cli": "node server/cli.js"
   },
   "dependencies": {
     "@fontsource/inter": "^5.3.0",

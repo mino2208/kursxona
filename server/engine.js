@@ -5,12 +5,19 @@
 
 import * as store from '../src/db/store.js'
 import { ensureSchema, loadAll, diffState, writeDiff, writeFull } from './pg.js'
+import { setPasswordHasher } from '../src/logic/auth.js'
+import { serverHasher } from './password.js'
 
 const { DbError } = store
+
+// pg_advisory_lock kaliti: bitta bazada bitta jarayon
+export const INSTANCE_LOCK = 2026112602
 
 export function createEngine(pool, { log = console } = {}) {
   let queue = Promise.resolve()
   const commitListeners = new Set()
+  // logic/auth.js dagi hashPassword/verifyPassword serverda scrypt ishlatsin
+  setPasswordHasher(serverHasher)
 
   // store.js uchun server saqlash adapteri: oddiy yozuvlar runCommand() orqali yoziladi,
   // to'liq almashtirish (import, demo) esa writeFull() orqali.
@@ -36,12 +43,34 @@ export function createEngine(pool, { log = console } = {}) {
     return p
   }
 
-  async function start() {
-    const created = await ensureSchema(pool)
+  // Server butun holatni xotirada ushlaydi, shuning uchun bitta bazada faqat BITTA jarayon yozishi kerak
+  // (ikkinchi server yoki CLI eski holat ustidan yozib yuborardi). Buni PostgreSQL qulfi kafolatlaydi.
+  let lockClient = null
+
+  async function start({ lock = true } = {}) {
+    if (lock) {
+      lockClient = await pool.connect()
+      const r = await lockClient.query('SELECT pg_try_advisory_lock($1) AS ok', [INSTANCE_LOCK])
+      if (!r.rows[0].ok) {
+        lockClient.release()
+        lockClient = null
+        throw new Error("Bu baza bilan boshqa Kursxona jarayoni ishlayapti (server yoki CLI). Avval uni to'xtating.")
+      }
+    }
+    const { created } = await ensureSchema(pool)
     const data = await loadAll(pool)
     store.loadState({ tables: data.tables, seq: data.seq, meta: data.meta || undefined })
     const counts = Object.fromEntries(Object.entries(store.getState().tables).map(([k, v]) => [k, v.length]))
     return { created, hasData: !!data.meta || Object.values(counts).some(Boolean), counts }
+  }
+
+  async function stop() {
+    await queue
+    if (lockClient) {
+      await lockClient.query('SELECT pg_advisory_unlock($1)', [INSTANCE_LOCK]).catch(() => {})
+      lockClient.release()
+      lockClient = null
+    }
   }
 
   function notify(diff, info) {
@@ -105,6 +134,7 @@ export function createEngine(pool, { log = console } = {}) {
 
   return {
     start,
+    stop,
     run,
     runExclusive,
     getState: store.getState,

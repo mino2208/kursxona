@@ -30,7 +30,7 @@ before(async () => {
 })
 
 after(async () => {
-  if (engine) await engine.idle()
+  if (engine) await engine.stop()
   await pool?.end()
 })
 
@@ -42,9 +42,9 @@ test('bo‘sh bazada sxema yaratiladi', async (t) => {
   assert.equal(info.created, true)
   assert.equal(info.hasData, false)
   const r = await pool.query("SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'public'")
-  assert.equal(r.rows[0].n, TABLES.length + 1) // + app_meta
+  assert.equal(r.rows[0].n, TABLES.length + 2) // + app_meta, app_sessions
   const fk = await pool.query("SELECT count(*)::int AS n FROM information_schema.table_constraints WHERE constraint_type = 'FOREIGN KEY'")
-  assert.equal(fk.rows[0].n, 53)
+  assert.equal(fk.rows[0].n, 53 + 1) // + app_sessions.user_id
 })
 
 test('demo ma’lumotlar bazaga yoziladi va aynan qayta o‘qiladi', async (t) => {

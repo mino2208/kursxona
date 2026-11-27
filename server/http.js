@@ -40,8 +40,10 @@ export function readJSON(req, limit = 1024 * 1024) {
     req.on('data', (c) => {
       size += c.length
       if (size > limit) {
-        reject(new HttpError(413, "So'rov hajmi juda katta"))
-        req.destroy()
+        // Qolganini o'qimaymiz; javobdan keyin ulanish yopiladi (Connection: close)
+        req.pause()
+        req.removeAllListeners('data')
+        reject(new HttpError(413, "So'rov hajmi juda katta", { closeConnection: true }))
         return
       }
       chunks.push(c)

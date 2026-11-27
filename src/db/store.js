@@ -95,6 +95,12 @@ export const getMeta = () => cur().meta
 export const getSettings = () => cur().meta.settings || {}
 
 // ---------- Tranzaksiya ----------
+// Server rejimida (yozuvlar hali serverga o'tkazilmagan amallar uchun) brauzerdagi yozuv taqiqlanadi
+let readOnlyReason = null
+export function setReadOnly(reason) {
+  readOnlyReason = reason || null
+}
+
 export function transaction(fn) {
   if (draft) return fn()
   draft = { tables: { ...state.tables }, seq: { ...state.seq }, meta: state.meta, owned: new Set(), dirty: new Set() }
@@ -108,6 +114,7 @@ export function transaction(fn) {
   }
   const d = draft
   draft = null
+  if (d.dirty.size && readOnlyReason) throw new DbError(readOnlyReason, { code: 'readonly' })
   if (d.dirty.size) {
     state = { tables: d.tables, seq: d.seq, meta: d.meta }
     persist.markDirty(d.dirty)
@@ -456,6 +463,41 @@ export function initStore() {
 export function loadState(data) {
   if (draft) throw new Error('Tranzaksiya paytida holatni almashtirib bo‘lmaydi')
   state = normalizeLoaded(data)
+  emit()
+}
+
+/**
+ * Serverdan kelgan o'zgarishlarni qo'llaydi (jonli yangilanish).
+ * changes: [{ table, upserts: [qator], deletes: [{ pk... }] }], meta: yangi meta (bo'lsa)
+ */
+export function applyRemote({ changes = [], meta } = {}) {
+  if (draft) throw new Error('Tranzaksiya paytida tashqi o‘zgarish qo‘llanmaydi')
+  const tables = { ...state.tables }
+  for (const ch of changes) {
+    const def = TABLE[ch.table]
+    if (!def || !tables[ch.table]) continue
+    const key = (r) => def.pk.map((c) => r[c]).join('\u0001')
+    const del = new Set((ch.deletes || []).map(key))
+    const up = new Map((ch.upserts || []).map((r) => [key(r), r]))
+    const out = []
+    for (const r of tables[ch.table]) {
+      const k = key(r)
+      if (del.has(k)) continue
+      if (up.has(k)) {
+        out.push(up.get(k))
+        up.delete(k)
+      } else out.push(r)
+    }
+    let sorted = true
+    for (const r of up.values()) {
+      if (def.serial && out.length && out[out.length - 1].id > r.id) sorted = false
+      out.push(r)
+    }
+    if (!sorted) out.sort((a, b) => a.id - b.id)
+    tables[ch.table] = out
+  }
+  const nextMeta = meta !== undefined ? normalizeLoaded({ meta }).meta : state.meta
+  state = { tables, seq: state.seq, meta: nextMeta }
   emit()
 }
 

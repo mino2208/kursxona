@@ -1,6 +1,6 @@
 // HTTP yordamchilari: JSON javob, so'rov tanasini o'qish, statik fayllar (dist/).
 import { createReadStream } from 'node:fs'
-import { stat } from 'node:fs/promises'
+import { stat, readFile } from 'node:fs/promises'
 import path from 'node:path'
 
 export const SECURITY_HEADERS = {
@@ -75,8 +75,18 @@ const MIME = {
 }
 
 /** dist/ papkasidan fayl beradi. Topilmasa index.html (HashRouter uchun yetarli). */
-export function staticHandler(root) {
+export function staticHandler(root, { injectHead = '' } = {}) {
   const base = path.resolve(root)
+  // HTML sahifalarga <head> ichiga qo'shimcha teg (masalan, server rejimi belgisi). mtime bo'yicha keshlanadi.
+  const htmlCache = new Map()
+  async function html(file, st) {
+    const c = htmlCache.get(file)
+    if (c && c.mtime === st.mtimeMs) return c.buf
+    const text = await readFile(file, 'utf8')
+    const buf = Buffer.from(injectHead ? text.replace(/<head([^>]*)>/i, (m) => m + injectHead) : text)
+    htmlCache.set(file, { mtime: st.mtimeMs, buf })
+    return buf
+  }
   return async function serveStatic(req, res) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return false
     let rel
@@ -102,14 +112,16 @@ export function staticHandler(root) {
     }
     const ext = path.extname(file).toLowerCase()
     const immutable = file.startsWith(path.join(base, 'assets') + path.sep)
+    const body = ext === '.html' ? await html(file, st) : null
     res.writeHead(200, {
       ...SECURITY_HEADERS,
       'Content-Type': MIME[ext] || 'application/octet-stream',
-      'Content-Length': st.size,
+      'Content-Length': body ? body.length : st.size,
       'Cache-Control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
     })
     if (req.method === 'HEAD') return res.end(), true
-    createReadStream(file).pipe(res)
+    if (body) res.end(body)
+    else createReadStream(file).pipe(res)
     return true
   }
 }

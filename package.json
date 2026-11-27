@@ -12,7 +12,8 @@
     "lint": "eslint .",
     "server": "node server/index.js",
     "start": "vite build && node server/index.js",
-    "cli": "node server/cli.js"
+    "cli": "node server/cli.js",
+    "dev:server": "VITE_SERVER=1 vite"
   },
   "dependencies": {
     "@fontsource/inter": "^5.3.0",

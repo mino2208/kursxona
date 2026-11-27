@@ -39,7 +39,15 @@ function Sidebar({ open, onNavigate }) {
   const newLeads = useMemo(() => leads.filter((l) => l.status === 'yangi').length, [leads])
 
   const storage =
-    status.error ? { cls: 'bad', text: 'Saqlashda xato' } : status.backend === 'memory' ? { cls: 'warn', text: "Saqlanmaydi (xotirada)" } : { cls: '', text: status.backend === 'indexeddb' ? 'Brauzerda saqlanmoqda' : 'localStorage’da saqlanmoqda' }
+    status.backend === 'server'
+      ? status.error
+        ? { cls: 'bad', text: 'Server bilan aloqa yo‘q' }
+        : { cls: '', text: 'Serverda saqlanmoqda' }
+      : status.error
+        ? { cls: 'bad', text: 'Saqlashda xato' }
+        : status.backend === 'memory'
+          ? { cls: 'warn', text: 'Saqlanmaydi (xotirada)' }
+          : { cls: '', text: status.backend === 'indexeddb' ? 'Brauzerda saqlanmoqda' : 'localStorage’da saqlanmoqda' }
 
   return (
     <aside className={`sidebar${open ? ' open' : ''}`} aria-label="Asosiy menyu">
@@ -393,7 +401,12 @@ export default function Layout() {
           {status.error && (
             <div className="banner bad" role="alert">
               <span>{status.error}</span>
-              <Link to="/settings">Sozlamalar</Link>
+              {status.backend !== 'server' && <Link to="/settings">Sozlamalar</Link>}
+            </div>
+          )}
+          {status.backend === 'server' && (
+            <div className="banner info">
+              Server rejimi: hozircha ma&apos;lumotlarni faqat ko&apos;rish mumkin. Qo&apos;shish va o&apos;zgartirish keyingi yangilanishda ishlaydi.
             </div>
           )}
           {status.backend === 'memory' && (

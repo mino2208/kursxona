@@ -1,8 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
-import { useTable } from '../db/hooks.js'
-import { setActor } from '../db/store.js'
+import { useTable, useRemote } from '../db/hooks.js'
+import { setActor, find } from '../db/store.js'
 import { authenticate } from '../logic/auth.js'
 import { hasPerm } from '../lib/permissions.js'
+import { SERVER_MODE } from '../lib/mode.js'
+import * as remoteApi from '../db/remote.js'
 
 const SESSION_KEY = 'kursxona:session'
 const BRANCH_KEY = 'kursxona:branch'
@@ -31,7 +33,10 @@ export function AuthProvider({ children }) {
   const employees = useTable('employees')
   const students = useTable('students')
   const branches = useTable('branches')
-  const [userId, setUserId] = useState(() => Number(readLS(SESSION_KEY)) || null)
+  const remote = useRemote()
+  const [localUserId, setUserId] = useState(() => (SERVER_MODE ? null : Number(readLS(SESSION_KEY)) || null))
+  // Server rejimida kim kirganini server aytadi (httpOnly kuki), lokal rejimda — localStorage
+  const userId = SERVER_MODE ? (remote.ready ? remote.info?.user?.id ?? null : null) : localUserId
   const [branchSel, setBranchSel] = useState(() => readLS(BRANCH_KEY) || 'all')
 
   const user = useMemo(() => users.find((u) => u.id === userId && u.is_active) || null, [users, userId])
@@ -44,7 +49,12 @@ export function AuthProvider({ children }) {
     setActor(user?.id ?? null)
   }, [user?.id])
 
-  const login = useCallback((phone, password) => {
+  // Ikkala rejimda ham Promise qaytaradi: kirgan foydalanuvchi qatori
+  const login = useCallback(async (phone, password) => {
+    if (SERVER_MODE) {
+      const info = await remoteApi.login(phone, password)
+      return find('users', info.user.id) || { id: info.user.id, role_id: info.user.role?.id }
+    }
     const u = authenticate(phone, password)
     writeLS(SESSION_KEY, String(u.id))
     setActor(u.id)
@@ -53,10 +63,17 @@ export function AuthProvider({ children }) {
   }, [])
 
   const logout = useCallback(() => {
+    if (SERVER_MODE) {
+      remoteApi.logout().catch(() => {})
+      return
+    }
     writeLS(SESSION_KEY, null)
     setActor(null)
     setUserId(null)
   }, [])
+
+  // Server rejimida birinchi sozlash (markaz + administrator) — keyin avtomatik kiriladi
+  const setupCenter = useCallback((values) => remoteApi.setupCenter(values), [])
 
   const can = useCallback((key) => hasPerm(perms, key), [perms])
   const isAdmin = perms.includes('*')
@@ -78,8 +95,8 @@ export function AuthProvider({ children }) {
   }, [])
 
   const value = useMemo(
-    () => ({ user, role, perms, employee, student, login, logout, can, isAdmin, teacherId, allBranches, branchId, setBranch }),
-    [user, role, perms, employee, student, login, logout, can, isAdmin, teacherId, allBranches, branchId, setBranch],
+    () => ({ user, role, perms, employee, student, login, logout, setupCenter, can, isAdmin, teacherId, allBranches, branchId, setBranch }),
+    [user, role, perms, employee, student, login, logout, setupCenter, can, isAdmin, teacherId, allBranches, branchId, setBranch],
   )
   return <AuthCtx.Provider value={value}>{children}</AuthCtx.Provider>
 }

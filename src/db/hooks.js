@@ -1,5 +1,6 @@
 import { useMemo, useSyncExternalStore } from 'react'
 import { getState, subscribe, persist } from './store.js'
+import { getRemote, subscribeRemote } from './remote.js'
 
 /** Bitta jadval qatorlari — faqat shu jadval o'zgarganda qayta chiziladi */
 export function useTable(t) {
@@ -28,4 +29,9 @@ export function useRecord(t, id) {
 
 export function usePersistStatus() {
   return useSyncExternalStore(persist.subscribeStatus, persist.getStatus)
+}
+
+/** Server rejimi holati: sessiya ma'lumoti va jonli ulanish */
+export function useRemote() {
+  return useSyncExternalStore(subscribeRemote, getRemote)
 }

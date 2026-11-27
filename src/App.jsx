@@ -2,7 +2,8 @@ import { lazy, Suspense, useEffect } from 'react'
 import { HashRouter, Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom'
 import { UIProvider } from './context/UI.jsx'
 import { AuthProvider, useAuth } from './context/Auth.jsx'
-import { useTable } from './db/hooks.js'
+import { useTable, useRemote } from './db/hooks.js'
+import { SERVER_MODE } from './lib/mode.js'
 import Layout from './components/Layout.jsx'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
 import { Loading } from './components/ui.jsx'
@@ -116,8 +117,11 @@ function useDailyMaintenance(enabled) {
 
 function AppRoutes() {
   const users = useTable('users')
-  const hasUsers = users.length > 0
-  useDailyMaintenance(hasUsers)
+  const remote = useRemote()
+  // Server rejimida kirishdan oldin ma'lumot yo'q — tizim sozlanganmi, buni server aytadi
+  const hasUsers = SERVER_MODE ? !remote.info?.setupNeeded : users.length > 0
+  // Server rejimida kunlik darslarni server o'zi yaratadi
+  useDailyMaintenance(!SERVER_MODE && hasUsers)
 
   if (!hasUsers) {
     return (

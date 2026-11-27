@@ -8,6 +8,9 @@ import { fileURLToPath } from 'node:url'
 import { createPool } from './pg.js'
 import { createEngine } from './engine.js'
 import { createAuth } from './auth.js'
+import { createStreamHub } from './stream.js'
+import { ensureLessonHorizon } from '../src/logic/academic.js'
+import { today } from '../src/lib/dates.js'
 import { sendJSON, staticHandler, HttpError, SECURITY_HEADERS } from './http.js'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -32,15 +35,33 @@ function checkOrigin(req) {
   if (!allowed.includes(host)) throw new HttpError(403, "Boshqa saytdan yuborilgan so'rov rad etildi")
 }
 
-export async function createServer({ pool = createPool(), distDir = path.join(ROOT, 'dist'), log = console, now } = {}) {
+export async function createServer({ pool = createPool(), distDir = path.join(ROOT, 'dist'), log = console, now, maintain = true } = {}) {
   const engine = createEngine(pool, { log })
   const info = await engine.start()
   const auth = createAuth({ pool, engine, log, now })
-  const serveStatic = staticHandler(distDir)
+  const hub = createStreamHub({ engine, auth, pool, log })
+  const serveStatic = staticHandler(distDir, { injectHead: '<meta name="kursxona-server" content="1">' })
+
+  // Har kuni: faol guruhlar uchun kelgusi darslarni yaratish (avval brauzerda bajarilardi)
+  let lastMaintenance = null
+  async function maintenance() {
+    const t = today()
+    if (t === lastMaintenance) return
+    try {
+      await engine.run(null, () => ensureLessonHorizon())
+      lastMaintenance = t
+    } catch (e) {
+      log.error('[maintenance] darslarni yaratishda xato:', e)
+    }
+  }
+  if (maintain) await maintenance()
+  const maintenanceTimer = maintain ? setInterval(maintenance, 10 * 60 * 1000) : null
+  maintenanceTimer?.unref()
 
   const routes = {
     'GET /api/health': async () => ({ ok: true }),
     ...auth.routes,
+    'GET /api/events': (req, res) => hub.handle(req, res),
   }
 
   const server = http.createServer(async (req, res) => {
@@ -57,7 +78,7 @@ export async function createServer({ pool = createPool(), distDir = path.join(RO
         const handler = routes[`${req.method} ${url.pathname}`]
         if (!handler) throw new HttpError(404, 'Bunday manzil yo‘q')
         const data = await handler(req, res, url)
-        if (!res.writableEnded) sendJSON(res, 200, data)
+        if (!res.headersSent) sendJSON(res, 200, data)
         return
       }
       if (await serveStatic(req, res)) return
@@ -85,12 +106,16 @@ export async function createServer({ pool = createPool(), distDir = path.join(RO
   })
 
   async function close() {
-    await new Promise((r) => server.close(() => r()))
+    clearInterval(maintenanceTimer)
+    hub.stop()
+    const closed = new Promise((r) => server.close(() => r()))
+    server.closeIdleConnections?.()
+    await closed
     auth.stop()
     await engine.stop()
   }
 
-  return { server, engine, auth, pool, info, close }
+  return { server, engine, auth, hub, pool, info, close }
 }
 
 // To'g'ridan-to'g'ri ishga tushirilganda (node server/index.js)

@@ -76,6 +76,11 @@ export function publicUser(user) {
 }
 
 export function createAuth({ pool, engine, log = console, now = () => Date.now() }) {
+  // Sessiya bekor qilinganda ochiq jonli ulanishlar (stream.js) darhol yopilishi uchun
+  const revokeListeners = new Set()
+  const revoked = (info) => {
+    for (const fn of Array.from(revokeListeners)) fn(info)
+  }
   const byPhone = createLimiter({ limit: 5, windowMs: LOGIN_WINDOW, now })
   const byIp = createLimiter({ limit: 30, windowMs: LOGIN_WINDOW, now })
   const pruneTimer = setInterval(() => {
@@ -122,6 +127,7 @@ export function createAuth({ pool, engine, log = console, now = () => Date.now()
 
   async function destroyUserSessions(userId, exceptHash = null) {
     await pool.query('DELETE FROM app_sessions WHERE user_id = $1 AND token_hash IS DISTINCT FROM $2', [userId, exceptHash])
+    revoked({ userId, exceptHash })
   }
 
   function retryError(ms) {
@@ -181,7 +187,10 @@ export function createAuth({ pool, engine, log = console, now = () => Date.now()
 
     // Eski sessiya (bo'lsa) yopiladi — sessiya fiksatsiyasiga qarshi
     const prev = parseCookies(req.headers.cookie)[COOKIE]
-    if (prev) await pool.query('DELETE FROM app_sessions WHERE token_hash = $1', [sha(prev)])
+    if (prev) {
+      await pool.query('DELETE FROM app_sessions WHERE token_hash = $1', [sha(prev)])
+      revoked({ tokenHash: sha(prev) })
+    }
     const token = await createSession(user.id, req)
     res.setHeader('Set-Cookie', cookieHeader(req, token, SESSION_DAYS * 86400))
     return sessionInfo(find('users', user.id))
@@ -189,7 +198,10 @@ export function createAuth({ pool, engine, log = console, now = () => Date.now()
 
   async function logout(req, res) {
     const token = parseCookies(req.headers.cookie)[COOKIE]
-    if (token) await pool.query('DELETE FROM app_sessions WHERE token_hash = $1', [sha(token)])
+    if (token) {
+      await pool.query('DELETE FROM app_sessions WHERE token_hash = $1', [sha(token)])
+      revoked({ tokenHash: sha(token) })
+    }
     res.setHeader('Set-Cookie', cookieHeader(req, '', 0))
     return { ok: true }
   }
@@ -235,6 +247,10 @@ export function createAuth({ pool, engine, log = console, now = () => Date.now()
     requireSession,
     destroyUserSessions,
     isAdmin: (s) => isAdminRole(s?.role),
+    onRevoke(fn) {
+      revokeListeners.add(fn)
+      return () => revokeListeners.delete(fn)
+    },
     stop: () => clearInterval(pruneTimer),
   }
 }

@@ -20,7 +20,7 @@ Bu loyiha claude.ai suhbatida boshlangan va Claude Code'da davom ettirish uchun 
 ```bash
 npm install
 npm run dev        # http://localhost:5173  (tarmoqdan: npm run dev -- --host)
-npm test           # node --test tests/*.test.js — 31 ta test (17 tasi server; kursxona_test* bazalari avtomatik)
+npm test           # node --test tests/*.test.js — 46 ta test (32 tasi server; kursxona_test* bazalari avtomatik)
 npm run lint       # ESLint: React + React Hooks (v7) qoidalari
 npm run build      # dist/
 npm run preview    # build'ni tekshirish (http://localhost:4173)
@@ -33,6 +33,7 @@ Node 20+ kerak (react-router 7 talabi).
 ```bash
 npm run server     # node server/index.js — API + dist/ bitta portda: http://localhost:8080
 npm start          # build + server
+npm run dev:server # Vite (5173) server rejimida, /api → localhost:8080 (server alohida ishlab turishi kerak)
 npm run cli -- yordam   # holat | demo | import f.json | export f.json | parol +998... (server to'xtatilgan holda)
 ```
 
@@ -46,8 +47,11 @@ npm run cli -- yordam   # holat | demo | import f.json | export f.json | parol +
 - `server/auth.js` — `GET /api/session`, `POST /api/login|logout|setup`. Sessiya: httpOnly `kx_session` kuki (SameSite=Lax, https'da Secure), bazada token SHA-256 xeshi, 30 kun (sirpanuvchi). Limit: telefon bo'yicha 5 xato/15 daq, IP bo'yicha 30 (urinish tekshiruvdan OLDIN sanaladi). Lokal proksi orqali kelsa IP `CF-Connecting-IP`/`X-Forwarded-For` dan.
 - `server/password.js` — scrypt (`scrypt$N$r$p$salt$hash`); eski `sha256$300$…` qabul qilinadi va kirishda yangilanadi. `logic/auth.js` → `setPasswordHasher` (serverda scrypt, brauzerda sha256).
 - CSRF: o'zgartiruvchi `/api/*` so'rovlarda `Origin` Host bilan mos bo'lishi shart + faqat `application/json`.
+- `server/visibility.js` — kim nimani ko'radi: admin/«all_branches» — hammasi; filial xodimi — o'z filiali (+ shu filial o'quvchilari o'qiydigan guruhlar); o'qituvchi (`own_groups_only`) — o'z guruhlari (+ o'rniga dars o'tgan guruhlar) va ularning o'quvchilari; o'quvchi (faqat `cabinet`) — faqat o'ziniki. Moliya/ish haqi/xarajat/lid/jurnal faqat ruxsat bo'lsa. Hech kimga `password_hash`; `telegramToken` faqat `settings` ruxsatiga. Uy vazifasi **darsga** (`lesson_id`) bog'langan. Test: ko'rinadigan qatorlar ko'rinmaydiganlarga FK orqali ishora qilmasligi shart.
+- `server/stream.js` — `GET /api/events` (SSE, gzip): `snapshot` → `diff` (har ulanish uchun oxirgi yuborilgan holat bilan solishtiriladi) → `logout` (sessiya bekor/bloklangan). Ping 25 s.
+- Frontend server rejimi: `src/lib/mode.js` (`SERVER_MODE` — server `index.html` ga `<meta name="kursxona-server">` qo'shadi), `src/db/remote.js` (api, sessiya, EventSource, qayta ulanish), `store.applyRemote`, `store.setReadOnly` (yozuvlar serverga o'tkazilguncha brauzerda yozish taqiqlangan). `Auth.login` endi ikkala rejimda Promise qaytaradi. Darslarni kunlik yaratish server rejimida serverda (`index.js` maintenance).
 - Testlar: `tests/helpers/pgtest.js` — har test fayliga alohida baza (`kursxona_test`, `kursxona_test_auth`), node --test fayllarni parallel ishlatadi.
-- Bosqichlar: 1) asos ✅ 2) kirish/sessiya ✅ (frontend hali ulanmagan — 3-bosqichda) 3) ruxsat bo'yicha o'qish + jonli yangilanish 4) yozuvlarni server buyruqlariga o'tkazish 5) Telegram/import/demo serverda 6) systemd, pg_dump zaxira, tarmoqdan kirish.
+- Bosqichlar: 1) asos ✅ 2) kirish/sessiya ✅ 3) ruxsat bo'yicha o'qish + jonli yangilanish ✅ (server rejimida hozircha faqat ko'rish) 4) yozuvlarni server buyruqlariga o'tkazish 5) Telegram/import/demo serverda 6) systemd, pg_dump zaxira, tarmoqdan kirish.
 
 ## Arxitektura
 

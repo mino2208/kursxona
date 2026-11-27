@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { Eye, EyeOff } from 'lucide-react'
 import { useAuth } from '../context/Auth.jsx'
-import { useMeta } from '../db/hooks.js'
+import { useMeta, useRemote } from '../db/hooks.js'
+import { SERVER_MODE } from '../lib/mode.js'
 import { Field, PhoneInput } from '../components/Form.jsx'
 import { AuthArt } from './Setup.jsx'
 import { DEMO_ACCOUNTS } from '../db/seed.js'
@@ -14,6 +15,12 @@ import { hasPerm } from '../lib/permissions.js'
 export default function Login() {
   const { user, login } = useAuth()
   const meta = useMeta()
+  const remote = useRemote()
+  const [busy, setBusy] = useState(false)
+  // Server rejimida kirishdan oldin ma'lumotlar yuklanmagan — markaz nomi va demo hisoblar sessiya javobidan
+  const demo = SERVER_MODE ? !!remote.info?.demo : !!meta.demo
+  const demoAccounts = SERVER_MODE ? remote.info?.demoAccounts || [] : DEMO_ACCOUNTS
+  const centerName = SERVER_MODE ? remote.info?.centerName : meta.settings?.centerName
   const navigate = useNavigate()
   const location = useLocation()
   const [phone, setPhone] = useState('')
@@ -23,15 +30,18 @@ export default function Login() {
 
   if (user) return <Navigate to="/" replace />
 
-  const doLogin = (p, pw) => {
+  const doLogin = async (p, pw) => {
+    if (busy) return
     setError(null)
+    setBusy(true)
     try {
-      const u = login(p, pw)
+      const u = await login(p, pw)
       const perms = find('roles', u.role_id)?.permissions || []
       const from = location.state?.from
       navigate(from && canAccessPath(perms, from, hasPerm) ? from : '/', { replace: true })
     } catch (e) {
       setError(e.message)
+      setBusy(false)
     }
   }
 
@@ -50,7 +60,7 @@ export default function Login() {
           <div>
             <h2>Tizimga kirish</h2>
             <p className="muted" style={{ marginTop: 6 }}>
-              {meta.settings?.centerName || 'Kursxona'}
+              {centerName || 'Kursxona'}
             </p>
           </div>
           {error && (
@@ -69,14 +79,14 @@ export default function Login() {
               </button>
             </div>
           </Field>
-          <button type="submit" className="btn btn-primary btn-block">
-            Kirish
+          <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
+            {busy ? 'Kirilmoqda…' : 'Kirish'}
           </button>
-          {meta.demo && (
+          {demo && (
             <div className="demo-list">
               <p className="small muted">Demo hisoblar — bosing va shu rol bilan kiring:</p>
-              {DEMO_ACCOUNTS.map((a) => (
-                <button key={a.phone} type="button" className="demo-acc" onClick={() => doLogin(a.phone, a.password)}>
+              {demoAccounts.map((a) => (
+                <button key={a.phone} type="button" className="demo-acc" disabled={busy} onClick={() => doLogin(a.phone, a.password)}>
                   <b>{a.name}</b>
                   <small>
                     {fmtPhone(a.phone)}, parol: {a.password}
@@ -86,7 +96,7 @@ export default function Login() {
               ))}
             </div>
           )}
-          {!meta.demo && <p className="small muted">Parolni unutgan bo&apos;lsangiz, administrator «Foydalanuvchilar» bo&apos;limida yangi parol o&apos;rnatib beradi.</p>}
+          {!demo && <p className="small muted">Parolni unutgan bo&apos;lsangiz, administrator «Foydalanuvchilar» bo&apos;limida yangi parol o&apos;rnatib beradi.</p>}
         </form>
       </div>
     </div>

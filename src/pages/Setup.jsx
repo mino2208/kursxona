@@ -6,6 +6,7 @@ import { importData } from '../db/store.js'
 import { useForm, FormFields, validateFields, cleanValues } from '../components/Form.jsx'
 import { useAuth } from '../context/Auth.jsx'
 import { validatePassword } from '../logic/auth.js'
+import { SERVER_MODE } from '../lib/mode.js'
 
 function AuthArt() {
   return (
@@ -39,7 +40,7 @@ export default function Setup() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const fileRef = useRef(null)
-  const { login } = useAuth()
+  const { login, setupCenter } = useAuth()
   const form = useForm({ centerName: '', branchName: 'Asosiy filial', adminName: '', phone: '', password: '', password2: '' })
 
   const fields = [
@@ -73,8 +74,13 @@ export default function Setup() {
     setBusy(true)
     setError(null)
     try {
+      if (SERVER_MODE) {
+        // Server markaz, filial va administratorni yaratadi hamda darhol tizimga kiritadi
+        await setupCenter(v)
+        return
+      }
       await seedClean(v)
-      login(v.phone, v.password)
+      await login(v.phone, v.password)
     } catch (ex) {
       setError(ex.message)
       setBusy(false)
@@ -102,24 +108,32 @@ export default function Setup() {
           {!mode && (
             <>
               <h2>Xush kelibsiz</h2>
-              <p className="muted">Qanday boshlaymiz? Ma&apos;lumotlar shu brauzerda saqlanadi; keyin istalgan vaqtda zaxira nusxa olishingiz mumkin.</p>
+              <p className="muted">
+                {SERVER_MODE
+                  ? "Qanday boshlaymiz? Ma'lumotlar serverda saqlanadi — barcha xodimlar bitta bazada ishlaydi."
+                  : "Qanday boshlaymiz? Ma'lumotlar shu brauzerda saqlanadi; keyin istalgan vaqtda zaxira nusxa olishingiz mumkin."}
+              </p>
               {error && <div className="form-error">{error}</div>}
               <div className="setup-options">
-                <button type="button" className="setup-option" onClick={runDemo} disabled={busy}>
-                  <b>{busy ? 'Tayyorlanmoqda…' : "Demo ma'lumotlar bilan ko'rish"}</b>
-                  <span>2 filial, 8 guruh, 50 o&apos;quvchi, darslar, to&apos;lovlar va qarzdorlar — hammasini sinab ko&apos;rish uchun.</span>
-                </button>
+                {!SERVER_MODE && (
+                  <button type="button" className="setup-option" onClick={runDemo} disabled={busy}>
+                    <b>{busy ? 'Tayyorlanmoqda…' : "Demo ma'lumotlar bilan ko'rish"}</b>
+                    <span>2 filial, 8 guruh, 50 o&apos;quvchi, darslar, to&apos;lovlar va qarzdorlar — hammasini sinab ko&apos;rish uchun.</span>
+                  </button>
+                )}
                 <button type="button" className="setup-option" onClick={() => setMode('clean')} disabled={busy}>
                   <b>O&apos;z markazim bilan boshlash</b>
                   <span>Bo&apos;sh baza: markaz nomi, filial va administrator hisobini yaratasiz.</span>
                 </button>
-                <button type="button" className="setup-option" onClick={() => fileRef.current?.click()} disabled={busy}>
-                  <b>
-                    <Upload size={16} style={{ display: 'inline', verticalAlign: -2, marginRight: 6 }} />
-                    Zaxira nusxadan tiklash
-                  </b>
-                  <span>Avval «Sozlamalar»dan yuklab olingan .json faylni tanlang.</span>
-                </button>
+                {!SERVER_MODE && (
+                  <button type="button" className="setup-option" onClick={() => fileRef.current?.click()} disabled={busy}>
+                    <b>
+                      <Upload size={16} style={{ display: 'inline', verticalAlign: -2, marginRight: 6 }} />
+                      Zaxira nusxadan tiklash
+                    </b>
+                    <span>Avval «Sozlamalar»dan yuklab olingan .json faylni tanlang.</span>
+                  </button>
+                )}
                 <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(e) => runImport(e.target.files?.[0])} />
               </div>
             </>

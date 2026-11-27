@@ -28,6 +28,20 @@ npm run preview    # build'ni tekshirish (http://localhost:4173)
 
 Node 20+ kerak (react-router 7 talabi).
 
+### Server (backend — ishlab chiqilmoqda)
+
+```bash
+npm run server     # node server/index.js — API + dist/ bitta portda: http://localhost:8080
+npm start          # build + server
+```
+
+- PostgreSQL 18, lokal unix socket, peer autentifikatsiya (rol `mayor`, parolsiz). Bazalar: **`kursxona_app`** (ilova), **`kursxona_test`** (testlar har safar `public` sxemani tozalaydi).
+- ⚠️ `kursxona` nomli baza foydalanuvchining **eski, boshqa loyihasi** (postgres egaligida, 10 jadval) — unga tegmang.
+- `server/pg.js` — sxemani `schema.js` + `sql.js` dan yaratadi (FK'lar `DEFERRABLE INITIALLY DEFERRED`), `app_meta` (schema_version, meta, seq), yuklash, `diffState` → `writeDiff` (o'zgargan qatorlar bitta SQL tranzaksiyada), `writeFull` (import/demo). Vaqtlar UTC'da.
+- `server/engine.js` — o'sha `store.js` + `logic/*` serverda; `run(actorId, fn)` navbat bilan bajaradi, PG xato bersa `restoreState` bilan orqaga qaytaradi; `runExclusive` — import/demo.
+- `store.js` da `setPersistence(adapter)`, `loadState`, `restoreState` — brauzerda IndexedDB, serverda PG adapteri.
+- Bosqichlar: 1) asos ✅ 2) kirish/sessiya 3) ruxsat bo'yicha o'qish + jonli yangilanish 4) yozuvlarni server buyruqlariga o'tkazish 5) Telegram/import/demo serverda 6) systemd, pg_dump zaxira, tarmoqdan kirish.
+
 ## Arxitektura
 
 - `src/db/schema.js` — 29 jadval ta'rifi ("nom|tur|bayroqlar|yorliq" DSL), `ENUMS`, `ENUM_LABELS`, `CHECKS`, `UNIQUE_MSG`, `TABLES`, `REFS`, `TABLE_ORDER` (FK bo'yicha topologik tartib). PostgreSQL sxemasining aynan nusxasi — sxemani o'zgartirsangiz `db/kursxona-schema.sql` ni ham `src/db/sql.js` orqali qayta yarating.

@@ -2,6 +2,7 @@
 import { createReadStream } from 'node:fs'
 import { stat, readFile } from 'node:fs/promises'
 import path from 'node:path'
+import { createHash } from 'node:crypto'
 
 export const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
@@ -74,6 +75,30 @@ const MIME = {
   '.webmanifest': 'application/manifest+json',
 }
 
+/**
+ * Sahifa uchun CSP: faqat o'z skriptlarimiz. index.html dagi ichki <script> lar (mavzu tanlash)
+ * SHA-256 xeshi bilan ruxsat etiladi. Uslublar uchun 'unsafe-inline' (React style={{}} atributlari).
+ */
+export function contentSecurityPolicy(htmlText) {
+  const hashes = []
+  for (const m of htmlText.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)) {
+    hashes.push(`'sha256-${createHash('sha256').update(m[1], 'utf8').digest('base64')}'`)
+  }
+  return [
+    "default-src 'self'",
+    `script-src 'self' ${hashes.join(' ')}`.trim(),
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self' data:",
+    // Sozlamalarda bot tokenini tekshirish (getMe) brauzerdan
+    "connect-src 'self' https://api.telegram.org",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join('; ')
+}
+
 /** dist/ papkasidan fayl beradi. Topilmasa index.html (HashRouter uchun yetarli). */
 export function staticHandler(root, { injectHead = '' } = {}) {
   const base = path.resolve(root)
@@ -81,11 +106,12 @@ export function staticHandler(root, { injectHead = '' } = {}) {
   const htmlCache = new Map()
   async function html(file, st) {
     const c = htmlCache.get(file)
-    if (c && c.mtime === st.mtimeMs) return c.buf
+    if (c && c.mtime === st.mtimeMs) return c
     const text = await readFile(file, 'utf8')
-    const buf = Buffer.from(injectHead ? text.replace(/<head([^>]*)>/i, (m) => m + injectHead) : text)
-    htmlCache.set(file, { mtime: st.mtimeMs, buf })
-    return buf
+    const out = injectHead ? text.replace(/<head([^>]*)>/i, (m) => m + injectHead) : text
+    const entry = { mtime: st.mtimeMs, buf: Buffer.from(out), csp: contentSecurityPolicy(out) }
+    htmlCache.set(file, entry)
+    return entry
   }
   return async function serveStatic(req, res) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return false
@@ -114,9 +140,11 @@ export function staticHandler(root, { injectHead = '' } = {}) {
     }
     const ext = path.extname(file).toLowerCase()
     const immutable = file.startsWith(path.join(base, 'assets') + path.sep)
-    const body = ext === '.html' ? await html(file, st) : null
+    const page = ext === '.html' ? await html(file, st) : null
+    const body = page?.buf
     res.writeHead(200, {
       ...SECURITY_HEADERS,
+      ...(page ? { 'Content-Security-Policy': page.csp } : {}),
       'Content-Type': MIME[ext] || 'application/octet-stream',
       'Content-Length': body ? body.length : st.size,
       'Cache-Control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache',

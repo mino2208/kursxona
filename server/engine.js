@@ -56,7 +56,7 @@ export function createEngine(pool, { log = console } = {}) {
       if (!r.rows[0].ok) {
         lockClient.release()
         lockClient = null
-        throw new Error("Bu baza bilan boshqa Kursxona jarayoni ishlayapti (server yoki CLI). Avval uni to'xtating.")
+        throw new Error("Bu baza bilan boshqa Kursxona jarayoni ishlayapti (server yoki CLI). Avval uni to'xtating: systemctl --user stop kursxona")
       }
     }
     const { created } = await ensureSchema(pool)

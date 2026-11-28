@@ -13,7 +13,9 @@
     "server": "node server/index.js",
     "start": "vite build && node server/index.js",
     "cli": "node server/cli.js",
-    "dev:server": "VITE_SERVER=1 vite"
+    "dev:server": "VITE_SERVER=1 vite",
+    "deploy": "bash deploy/install.sh",
+    "backup": "bash scripts/backup.sh"
   },
   "dependencies": {
     "@fontsource/inter": "^5.3.0",

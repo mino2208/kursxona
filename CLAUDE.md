@@ -28,14 +28,24 @@ npm run preview    # build'ni tekshirish (http://localhost:4173)
 
 Node 20+ kerak (react-router 7 talabi).
 
-### Server (backend — ishlab chiqilmoqda)
+### Server (backend)
 
 ```bash
 npm run server     # node server/index.js — API + dist/ bitta portda: http://localhost:8080
 npm start          # build + server
 npm run dev:server # Vite (5173) server rejimida, /api → localhost:8080 (server alohida ishlab turishi kerak)
 npm run cli -- yordam   # holat | demo | import f.json | export f.json | parol +998... (server to'xtatilgan holda)
+npm run deploy     # bash deploy/install.sh — build + systemd foydalanuvchi xizmati (8080) + kunlik zaxira taymeri
+npm run backup     # bash scripts/backup.sh — pg_dump → backups/pg/ (14 kun)
 ```
+
+### Ishga tushirilgan holat (noutbuk — server)
+
+- O'rnatilgan: `~/.config/systemd/user/kursxona.service` (Restart=always, 0.0.0.0:8080), `kursxona-backup.timer` (har kuni 21:00, Persistent). Linger yoqilgan — kompyuter yoqilishi bilan ishlaydi.
+- Boshqarish: `systemctl --user status|restart|stop kursxona`, jurnal: `journalctl --user -u kursxona -f`. Kod o'zgarsa: `npm run deploy` (qayta build + restart). CLI ishlatishdan oldin: `systemctl --user stop kursxona`.
+- Tarmoqdan: `http://admin.local:8080` (mDNS, o'zgarmaydi) yoki IP (Wi-Fi qayta ulanganda o'zgaradi). Ubuntu'da `ufw` faol — kerak bo'lsa `sudo ufw allow 8080/tcp`.
+- Tiklash (pg_dump): `systemctl --user stop kursxona && pg_restore --clean --if-exists --no-owner -d kursxona_app backups/pg/<fayl>.dump && systemctl --user start kursxona`.
+- Sahifalarga CSP sarlavhasi (`server/http.js` → `contentSecurityPolicy`): faqat o'z skriptlari; index.html ichki skripti SHA-256 bilan.
 
 - PostgreSQL 18, lokal unix socket, peer autentifikatsiya (rol `mayor`, parolsiz). Bazalar: **`kursxona_app`** (ilova), **`kursxona_test`** (testlar har safar `public` sxemani tozalaydi).
 - ⚠️ `kursxona` nomli baza foydalanuvchining **eski, boshqa loyihasi** (postgres egaligida, 10 jadval) — unga tegmang.
@@ -55,7 +65,7 @@ npm run cli -- yordam   # holat | demo | import f.json | export f.json | parol +
 - Buyruq javobi `{ result, seq }`; brauzer `waitForSeq` bilan natija SSE orqali kelguncha kutadi (keyin yangi yozuv sahifasiga o'tish xavfsiz). Parol almashtirilsa sessiyalar yopiladi (`ctx.after({revokeUser})`). Telegram — `POST /api/telegram/send` (token brauzerga berilmaydi; boshqalarga `settings.telegramConfigured`).
 - `server/admin.js` (faqat `*` admin): `POST /api/admin/backup {format: json|sql|schema}` (JSON — parol xeshlari bilan to'liq), `/api/admin/restore {data}`, `/api/admin/demo`, `/api/admin/wipe {confirm:"O'CHIRISH"}`; tizim bo'sh bo'lsa `/api/setup/demo`, `/api/setup/restore`. Har biridan oldin avto-zaxira `backups/avto-*.json` (oxirgi 30 ta, `BACKUP_DIR`), keyin barcha sessiyalar yopiladi (`hub.logoutAll`). Sozlamalar/Setup sahifalari server rejimida shularni chaqiradi (`src/db/actions.js`).
 - Testlar: `tests/helpers/pgtest.js` — har test fayliga alohida baza (`kursxona_test`, `kursxona_test_auth`), node --test fayllarni parallel ishlatadi.
-- Bosqichlar: 1) asos ✅ 2) kirish/sessiya ✅ 3) ruxsat bo'yicha o'qish + jonli yangilanish ✅ 4) yozuvlar server buyruqlari orqali ✅ 5) zaxira/tiklash/demo/tozalash serverda ✅ 6) systemd, pg_dump zaxira, tarmoqdan kirish.
+- Bosqichlar: 1) asos ✅ 2) kirish/sessiya ✅ 3) ruxsat bo'yicha o'qish + jonli yangilanish ✅ 4) yozuvlar server buyruqlari orqali ✅ 5) zaxira/tiklash/demo/tozalash serverda ✅ 6) systemd, pg_dump zaxira, tarmoqdan kirish ✅
 
 ## Arxitektura
 

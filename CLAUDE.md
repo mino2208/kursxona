@@ -20,7 +20,7 @@ Bu loyiha claude.ai suhbatida boshlangan va Claude Code'da davom ettirish uchun 
 ```bash
 npm install
 npm run dev        # http://localhost:5173  (tarmoqdan: npm run dev -- --host)
-npm test           # node --test tests/*.test.js — 48 ta test (34 tasi server; kursxona_test* bazalari avtomatik)
+npm test           # node --test tests/*.test.js — 60 ta test (46 tasi server; kursxona_test* bazalari avtomatik)
 npm run lint       # ESLint: React + React Hooks (v7) qoidalari
 npm run build      # dist/
 npm run preview    # build'ni tekshirish (http://localhost:4173)
@@ -50,8 +50,11 @@ npm run cli -- yordam   # holat | demo | import f.json | export f.json | parol +
 - `server/visibility.js` — kim nimani ko'radi: admin/«all_branches» — hammasi; filial xodimi — o'z filiali (+ shu filial o'quvchilari o'qiydigan guruhlar); o'qituvchi (`own_groups_only`) — o'z guruhlari (+ o'rniga dars o'tgan guruhlar) va ularning o'quvchilari; o'quvchi (faqat `cabinet`) — faqat o'ziniki. Moliya/ish haqi/xarajat/lid/jurnal faqat ruxsat bo'lsa. Hech kimga `password_hash`; `telegramToken` faqat `settings` ruxsatiga. Uy vazifasi **darsga** (`lesson_id`) bog'langan. Test: ko'rinadigan qatorlar ko'rinmaydiganlarga FK orqali ishora qilmasligi shart.
 - `server/stream.js` — `GET /api/events` (SSE, gzip): `snapshot` → `diff` (har ulanish uchun oxirgi yuborilgan holat bilan solishtiriladi) → `logout` (sessiya bekor/bloklangan). Ping 25 s.
 - Frontend server rejimi: `src/lib/mode.js` (`SERVER_MODE` — server `index.html` ga `<meta name="kursxona-server">` qo'shadi), `src/db/remote.js` (api, sessiya, EventSource, qayta ulanish), `store.applyRemote`, `store.setReadOnly` (yozuvlar serverga o'tkazilguncha brauzerda yozish taqiqlangan). `Auth.login` endi ikkala rejimda Promise qaytaradi. Darslarni kunlik yaratish server rejimida serverda (`index.js` maintenance).
+- **Yozuvlar — faqat buyruqlar orqali.** `src/commands/index.js` (47 ta: `allow(ctx,args)` + `run(args,ctx)`), sahifalar `src/db/actions.js` dagi `exec(nom, args)`, `saveRow`, `deleteRow`, `changeOwnPassword` ni chaqiradi (Promise). Lokal rejimda o'sha buyruq brauzerda, serverda `POST /api/cmd` (`server/commands.js`). Yangi yozuv amali = yangi buyruq; sahifada `insert/update/transaction` ishlatmang (server rejimida `setReadOnly` xato beradi).
+- Server qo'shimcha tekshiruvi `verifyScope`: o'zgargan har qator (va FK'lari) foydalanuvchiga ko'rinadigan bo'lishi shart; sozlamalar faqat `settings.update`. Huquqni oshirishga qarshi: admin bo'lmagan xodim o'zida yo'q ruxsatli rolni bera/o'zgartira olmaydi (`cabinet`, `own_groups_only` — cheklovchi, hisobga olinmaydi). «Kim bajardi» maydonlari (`received_by`, `created_by`, `marked_by`, `checked_by`) sessiyadan.
+- Buyruq javobi `{ result, seq }`; brauzer `waitForSeq` bilan natija SSE orqali kelguncha kutadi (keyin yangi yozuv sahifasiga o'tish xavfsiz). Parol almashtirilsa sessiyalar yopiladi (`ctx.after({revokeUser})`). Telegram — `POST /api/telegram/send` (token brauzerga berilmaydi; boshqalarga `settings.telegramConfigured`).
 - Testlar: `tests/helpers/pgtest.js` — har test fayliga alohida baza (`kursxona_test`, `kursxona_test_auth`), node --test fayllarni parallel ishlatadi.
-- Bosqichlar: 1) asos ✅ 2) kirish/sessiya ✅ 3) ruxsat bo'yicha o'qish + jonli yangilanish ✅ (server rejimida hozircha faqat ko'rish) 4) yozuvlarni server buyruqlariga o'tkazish 5) Telegram/import/demo serverda 6) systemd, pg_dump zaxira, tarmoqdan kirish.
+- Bosqichlar: 1) asos ✅ 2) kirish/sessiya ✅ 3) ruxsat bo'yicha o'qish + jonli yangilanish ✅ 4) yozuvlar server buyruqlari orqali ✅ 5) Telegram/import/demo serverda 6) systemd, pg_dump zaxira, tarmoqdan kirish.
 
 ## Arxitektura
 

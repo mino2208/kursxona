@@ -404,11 +404,6 @@ export default function Layout() {
               {status.backend !== 'server' && <Link to="/settings">Sozlamalar</Link>}
             </div>
           )}
-          {status.backend === 'server' && (
-            <div className="banner info">
-              Server rejimi: hozircha ma&apos;lumotlarni faqat ko&apos;rish mumkin. Qo&apos;shish va o&apos;zgartirish keyingi yangilanishda ishlaydi.
-            </div>
-          )}
           {status.backend === 'memory' && (
             <div className="banner">
               Brauzer ma&apos;lumot saqlashga ruxsat bermadi — sahifa yopilsa o&apos;zgarishlar yo&apos;qoladi. Oddiy (inkognito bo&apos;lmagan) oynada oching yoki Sozlamalardan zaxira nusxa oling.

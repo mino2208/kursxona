@@ -96,6 +96,8 @@ export function staticHandler(root, { injectHead = '' } = {}) {
       return false
     }
     if (rel.includes('\0')) return false
+    // Yashirin fayllar (.env, .git ...) hech qachon berilmaydi
+    if (rel.split('/').some((seg) => seg.startsWith('.'))) return false
     let file = path.join(base, rel)
     // Papkadan tashqariga chiqishga yo'l qo'yilmaydi
     if (file !== base && !file.startsWith(base + path.sep)) return false

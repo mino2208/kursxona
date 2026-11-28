@@ -221,3 +221,52 @@ test('bitta bazada ikkinchi server ishga tushmaydi', async (t) => {
   const second = createEngine(app.pool, { log: { error() {} } })
   await assert.rejects(second.start(), /boshqa Kursxona jarayoni/)
 })
+
+test('bitta IP’dan ko‘p kishi to‘g‘ri parol bilan kira oladi (markaz Wi-Fi’i)', async (t) => {
+  if (skip) return t.skip(skip)
+  clock += 16 * 60 * 1000
+  for (let i = 0; i < 35; i++) {
+    const r = await client()('POST', '/api/login', { phone: ADMIN.phone, password: ADMIN.password })
+    assert.equal(r.status, 200, `${i + 1}-kirish`)
+  }
+  // Xato urinishlar esa IP bo'yicha hisoblanadi: turli raqamlar bilan 30 ta xatodan keyin blok
+  let last = 0
+  for (let i = 0; i < 31; i++) last = (await client()('POST', '/api/login', { phone: `+99890${1000000 + i}`, password: 'xato' })).status
+  assert.equal(last, 429)
+  clock += 16 * 60 * 1000
+})
+
+test('statik fayllar: yashirin fayllar va papkadan tashqariga chiqish taqiqlangan', async (t) => {
+  const { mkdtemp, writeFile, mkdir, rm } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const path = (await import('node:path')).default
+  const http = (await import('node:http')).default
+  const { staticHandler } = await import('../server/http.js')
+  const dir = await mkdtemp(path.join(tmpdir(), 'kx-static-'))
+  await writeFile(path.join(dir, 'index.html'), '<html><head></head><body>ok</body></html>')
+  await writeFile(path.join(dir, '.env'), 'SECRET=1')
+  await mkdir(path.join(dir, 'assets'))
+  await writeFile(path.join(dir, 'assets', 'a.js'), 'x')
+  const serve = staticHandler(dir, { injectHead: '<meta name="kursxona-server" content="1">' })
+  const srv = http.createServer(async (req, res) => {
+    if (!(await serve(req, res))) res.writeHead(404).end()
+  })
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r))
+  const b = `http://127.0.0.1:${srv.address().port}`
+  try {
+    const get = async (p) => {
+      const res = await fetch(b + p)
+      return { status: res.status, text: await res.text(), cache: res.headers.get('cache-control') }
+    }
+    const index = await get('/')
+    assert.match(index.text, /<head><meta name="kursxona-server" content="1">/)
+    assert.equal((await get('/.env')).status, 404)
+    assert.equal((await get('/assets/.env')).status, 404)
+    assert.equal((await get('/assets/yoq.js')).status, 404)
+    assert.match((await get('/assets/a.js')).cache, /immutable/)
+    assert.equal((await get('/guruhlar')).text, index.text, 'noma’lum sahifa — index.html')
+  } finally {
+    srv.close()
+    await rm(dir, { recursive: true, force: true })
+  }
+})

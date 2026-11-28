@@ -20,7 +20,7 @@ Bu loyiha claude.ai suhbatida boshlangan va Claude Code'da davom ettirish uchun 
 ```bash
 npm install
 npm run dev        # http://localhost:5173  (tarmoqdan: npm run dev -- --host)
-npm test           # node --test tests/*.test.js — 46 ta test (32 tasi server; kursxona_test* bazalari avtomatik)
+npm test           # node --test tests/*.test.js — 48 ta test (34 tasi server; kursxona_test* bazalari avtomatik)
 npm run lint       # ESLint: React + React Hooks (v7) qoidalari
 npm run build      # dist/
 npm run preview    # build'ni tekshirish (http://localhost:4173)

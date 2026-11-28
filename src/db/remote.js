@@ -98,8 +98,13 @@ export function connect() {
   source.addEventListener('logout', () => {
     disconnect()
     clearData()
-    // Sessiya tugadi (boshqa joyda chiqildi, bloklandi) — kirish sahifasiga
-    refreshSession().catch(() => {})
+    // Shu sessiya tugadi. Lekin shu brauzerning boshqa oynasida qayta kirilgan bo'lsa, kuki yangi va
+    // yaroqli — u holda yangi sessiya bilan qayta ulanamiz; aks holda kirish sahifasi ko'rsatiladi.
+    refreshSession()
+      .then((info) => {
+        if (info.user) connect().catch(() => {})
+      })
+      .catch(() => {})
   })
   source.onerror = () => {
     if (es !== source) return

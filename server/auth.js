@@ -173,6 +173,8 @@ export function createAuth({ pool, engine, log = console, now = () => Date.now()
     if (!user.is_active) throw new DbError('Bu foydalanuvchi bloklangan. Administratorga murojaat qiling.', { field: 'phone' })
     if (!find('roles', user.role_id)) throw new DbError('Foydalanuvchiga rol biriktirilmagan', { field: 'phone' })
     byPhone.reset(phone)
+    // IP bo'yicha faqat XATO urinishlar hisoblanadi: markazning bitta Wi-Fi'idan ko'p kishi kiradi
+    byIp.undo(ip)
 
     const oldHash = user.password_hash
     const newHash = needsRehash(oldHash) ? await hashAsync(password) : null

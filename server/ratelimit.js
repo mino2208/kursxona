@@ -35,6 +35,11 @@ export function createLimiter({ limit, windowMs, maxKeys = 10000, now = () => Da
         if (hits.size > maxKeys) prune()
       }
     },
+    /** Oldindan sanalgan urinishni qaytarib olish (muvaffaqiyatli bo'lsa) */
+    undo(key) {
+      const e = entry(key)
+      if (e && --e.count <= 0) hits.delete(key)
+    },
     reset(key) {
       hits.delete(key)
     },

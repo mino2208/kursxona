@@ -1,7 +1,8 @@
 import { useMemo } from 'react'
 import { EntityModal } from '../components/Form.jsx'
 import { useTable } from '../db/hooks.js'
-import { enroll, changeEnrollment, activeCount, ACTIVE_ENROLLMENT } from '../logic/academic.js'
+import { activeCount, ACTIVE_ENROLLMENT } from '../logic/academic.js'
+import { exec } from '../db/actions.js'
 import { enumOptions } from '../db/schema.js'
 import { today } from '../lib/dates.js'
 import { fmtPhone } from '../lib/format.js'
@@ -50,7 +51,7 @@ export function EnrollModal({ open, onClose, groupId = null, studentId = null })
       title="Guruhga yozish"
       fields={fields}
       initial={{ group_id: groupId, student_id: studentId, status: 'faol', joined_at: today(), discount_percent: 0 }}
-      onSubmit={(v) => enroll(studentId || v.student_id, groupId || v.group_id, { status: v.status, joined_at: v.joined_at, discount_percent: v.discount_percent || 0 })}
+      onSubmit={(v) => exec('enrollments.add', { studentId: studentId || v.student_id, groupId: groupId || v.group_id, status: v.status, joined_at: v.joined_at, discount_percent: v.discount_percent || 0 })}
       successText="Guruhga yozildi"
       submitText="Yozish"
     />
@@ -74,12 +75,15 @@ export function EnrollmentEditModal({ open, onClose, enrollment }) {
       fields={fields}
       initial={enrollment ? { ...enrollment, left_at: enrollment.left_at || today() } : {}}
       onSubmit={(v) =>
-        changeEnrollment(enrollment.id, {
-          status: v.status,
-          joined_at: v.joined_at,
-          left_at: v.left_at,
-          leave_reason: v.status === 'chiqqan' ? v.leave_reason : null,
-          discount_percent: v.discount_percent || 0,
+        exec('enrollments.change', {
+          id: enrollment.id,
+          patch: {
+            status: v.status,
+            joined_at: v.joined_at,
+            left_at: v.left_at,
+            leave_reason: v.status === 'chiqqan' ? v.leave_reason : null,
+            discount_percent: v.discount_percent || 0,
+          },
         })
       }
       successText="Saqlandi"

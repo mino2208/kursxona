@@ -5,8 +5,7 @@ import { PageHeader, Panel, Badge, Empty } from '../components/ui.jsx'
 import Modal from '../components/Modal.jsx'
 import { Field, TextInput, Checkbox } from '../components/Form.jsx'
 import { useToast, useConfirm } from '../context/UI.jsx'
-import { insert, update, remove, transaction } from '../db/store.js'
-import { assertAdminRemains } from '../logic/auth.js'
+import { exec, deleteRow } from '../db/actions.js'
 import { PERMISSION_GROUPS, ALL_PERMISSIONS } from '../lib/permissions.js'
 import { cap } from '../lib/format.js'
 
@@ -26,16 +25,12 @@ function RoleModal({ open, onClose, role }) {
   }
   const isAdmin = perms.includes('*')
   const toggle = (k) => setPerms((p) => (p.includes(k) ? p.filter((x) => x !== k) : [...p, k]))
-  const save = (e) => {
+  const save = async (e) => {
     e.preventDefault()
     if (!name.trim()) return setError('Rol nomini kiriting')
     if (!perms.length) return setError('Kamida bitta ruxsat belgilang')
     try {
-      transaction(() => {
-        if (role) update('roles', role.id, { name: name.trim().toLowerCase(), permissions: perms })
-        else insert('roles', { name: name.trim().toLowerCase(), permissions: perms })
-        assertAdminRemains()
-      })
+      await exec('roles.save', { id: role?.id ?? null, name, permissions: perms })
       toast.success('Rol saqlandi')
       onClose()
     } catch (ex) {
@@ -79,7 +74,7 @@ export default function Roles() {
     const ok = await confirm({ title: "Rolni o'chirish", message: `«${r.name}» roli o'chiriladi. Bu rolda foydalanuvchilar bo'lsa, o'chirib bo'lmaydi.`, confirmText: "O'chirish", danger: true })
     if (!ok) return
     try {
-      remove('roles', r.id)
+      await deleteRow('roles', r.id)
       toast.success("Rol o'chirildi")
     } catch (e) {
       toast.error(e.message)

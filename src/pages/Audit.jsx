@@ -7,7 +7,7 @@ import DataTable from '../components/DataTable.jsx'
 import Modal from '../components/Modal.jsx'
 import { SelectInput, DateInput } from '../components/Form.jsx'
 import { useToast, useConfirm } from '../context/UI.jsx'
-import { clearAudit } from '../db/store.js'
+import { exec } from '../db/actions.js'
 import { TABLE, TABLES, enumLabel } from '../db/schema.js'
 import { tsDate } from '../lib/dates.js'
 import { fmtDateTime } from '../lib/format.js'
@@ -57,8 +57,12 @@ export default function Audit() {
   const clear = async () => {
     const ok = await confirm({ title: 'Jurnalni tozalash', message: `Amallar jurnalidagi ${logs.length} ta yozuv o'chiriladi. Ma'lumotlarning o'ziga ta'sir qilmaydi.`, confirmText: 'Tozalash', danger: true })
     if (!ok) return
-    clearAudit()
-    toast.success('Jurnal tozalandi')
+    try {
+      await exec('audit.clear')
+      toast.success('Jurnal tozalandi')
+    } catch (e) {
+      toast.error(e.message)
+    }
   }
 
   const tone = { insert: 'ok', update: 'info', delete: 'bad' }

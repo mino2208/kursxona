@@ -2,12 +2,12 @@ import { useAuth } from '../context/Auth.jsx'
 import { PageHeader, Panel, KV } from '../components/ui.jsx'
 import { useForm, FormFields, validateFields, cleanValues } from '../components/Form.jsx'
 import { useToast } from '../context/UI.jsx'
-import { update, transaction, DbError } from '../db/store.js'
-import { verifyPassword, setPassword, validatePassword } from '../logic/auth.js'
+import { exec, changeOwnPassword } from '../db/actions.js'
+import { validatePassword } from '../logic/auth.js'
 import { fmtDateTime, cap } from '../lib/format.js'
 
 export default function Profile() {
-  const { user, role, employee, student } = useAuth()
+  const { user, role, employee } = useAuth()
   const toast = useToast()
   const info = useForm({ full_name: user.full_name, phone: user.phone })
   const pw = useForm({ current: '', password: '', password2: '' })
@@ -22,16 +22,13 @@ export default function Profile() {
     { name: 'password2', label: 'Yangi parolni takrorlang', type: 'password', required: true, validate: (v, all) => (v !== all.password ? 'Parollar mos emas' : null) },
   ]
 
-  const saveInfo = (e) => {
+  const saveInfo = async (e) => {
     e.preventDefault()
     const errs = validateFields(infoFields, info.values)
     if (Object.keys(errs).length) return info.setErrors(errs)
     const v = cleanValues(infoFields, info.values)
     try {
-      transaction(() => {
-        update('users', user.id, { full_name: v.full_name, phone: v.phone })
-        if (student) update('students', student.id, { full_name: v.full_name })
-      })
+      await exec('profile.update', { full_name: v.full_name, phone: v.phone })
       toast.success("Ma'lumotlar saqlandi")
     } catch (ex) {
       if (ex.field) info.setErrors({ [ex.field]: ex.message })
@@ -39,13 +36,12 @@ export default function Profile() {
     }
   }
 
-  const savePw = (e) => {
+  const savePw = async (e) => {
     e.preventDefault()
     const errs = validateFields(pwFields, pw.values)
     if (Object.keys(errs).length) return pw.setErrors(errs)
     try {
-      if (!verifyPassword(pw.values.current, user.password_hash)) throw new DbError("Joriy parol noto'g'ri", { field: 'current' })
-      setPassword(user.id, pw.values.password)
+      await changeOwnPassword(pw.values.current, pw.values.password)
       pw.reset({ current: '', password: '', password2: '' })
       toast.success("Parol o'zgartirildi")
     } catch (ex) {

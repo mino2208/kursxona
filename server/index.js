@@ -9,6 +9,7 @@ import { createPool } from './pg.js'
 import { createEngine } from './engine.js'
 import { createAuth } from './auth.js'
 import { createStreamHub } from './stream.js'
+import { createCommandRoutes } from './commands.js'
 import { ensureLessonHorizon } from '../src/logic/academic.js'
 import { today } from '../src/lib/dates.js'
 import { sendJSON, staticHandler, HttpError, SECURITY_HEADERS } from './http.js'
@@ -61,6 +62,7 @@ export async function createServer({ pool = createPool(), distDir = path.join(RO
   const routes = {
     'GET /api/health': async () => ({ ok: true }),
     ...auth.routes,
+    ...createCommandRoutes({ engine, auth, log }),
     'GET /api/events': (req, res) => hub.handle(req, res),
   }
 

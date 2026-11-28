@@ -7,8 +7,8 @@ import { PageHeader, Panel, Empty } from '../components/ui.jsx'
 import DataTable, { stop } from '../components/DataTable.jsx'
 import { EntityModal } from '../components/Form.jsx'
 import { useToast, useConfirm } from '../context/UI.jsx'
-import { insert, remove, transaction, rows } from '../db/store.js'
-import { nextCertificateNo, averageExamPercent, changeEnrollment } from '../logic/academic.js'
+import { exec, deleteRow } from '../db/actions.js'
+import { nextCertificateNo, averageExamPercent } from '../logic/academic.js'
 import { today } from '../lib/dates.js'
 import { fmtDate, fmtPhone } from '../lib/format.js'
 
@@ -46,16 +46,8 @@ export function CertificateModal({ open, onClose, studentId = null }) {
       title="Sertifikat berish"
       fields={fields}
       initial={{ student_id: studentId, certificate_no: nextCertificateNo(today()), issued_at: today(), finish: true }}
-      onSubmit={(v) => {
-        const sid = studentId || v.student_id
-        const c = transaction(() => {
-          const cert = insert('certificates', { student_id: sid, group_id: v.group_id, certificate_no: v.certificate_no, issued_at: v.issued_at, final_score: v.final_score, file_url: v.file_url })
-          if (v.finish) {
-            const e = rows('enrollments').find((x) => x.student_id === sid && x.group_id === v.group_id)
-            if (e && e.status !== 'tugatgan') changeEnrollment(e.id, { status: 'tugatgan', left_at: e.left_at || v.issued_at })
-          }
-          return cert
-        })
+      onSubmit={async (v) => {
+        const c = await exec('certificates.issue', { values: { ...v, student_id: studentId || v.student_id } })
         navigate(`/certificates/${c.id}`)
       }}
       successText="Sertifikat berildi"
@@ -81,7 +73,7 @@ export default function Certificates() {
     const ok = await confirm({ title: "Sertifikatni o'chirish", message: `${c.certificate_no} raqamli sertifikat o'chiriladi.`, confirmText: "O'chirish", danger: true })
     if (!ok) return
     try {
-      remove('certificates', c.id)
+      await deleteRow('certificates', c.id)
       toast.success("O'chirildi")
     } catch (e) {
       toast.error(e.message)

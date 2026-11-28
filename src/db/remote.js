@@ -67,6 +67,32 @@ export async function api(method, path, body) {
 }
 
 // ---------- Jonli oqim ----------
+// Oxirgi qo'llangan yozuv raqami (server engine seq). Buyruq javobidagi seq shu yerga yetguncha kutiladi.
+let lastSeq = 0
+let seqWaiters = []
+function advanceSeq(seq) {
+  if (typeof seq !== 'number' || seq <= lastSeq) return
+  lastSeq = seq
+  const ready = seqWaiters.filter((w) => w.seq <= seq)
+  seqWaiters = seqWaiters.filter((w) => w.seq > seq)
+  for (const w of ready) {
+    clearTimeout(w.timer)
+    w.resolve()
+  }
+}
+/** Buyruq natijasi jonli oqim orqali kelguncha kutadi (uzilish bo'lsa — ko'pi bilan 8 soniya) */
+export function waitForSeq(seq) {
+  if (typeof seq !== 'number' || seq <= lastSeq) return Promise.resolve()
+  return new Promise((resolve) => {
+    const w = { seq, resolve }
+    w.timer = setTimeout(() => {
+      seqWaiters = seqWaiters.filter((x) => x !== w)
+      resolve()
+    }, 8000)
+    seqWaiters.push(w)
+  })
+}
+
 let es = null
 let waiters = []
 let retryTimer = null
@@ -91,10 +117,17 @@ export function connect() {
   source.addEventListener('snapshot', (e) => {
     const v = JSON.parse(e.data)
     loadState({ tables: v.tables, meta: v.meta })
+    // Qayta ulanishda server qayta ishga tushgan bo'lishi mumkin (seq noldan) — hisobni yangidan boshlaymiz
+    lastSeq = 0
+    advanceSeq(v.seq)
     set({ stream: 'live', ready: true })
     settle()
   })
-  source.addEventListener('diff', (e) => applyRemote(JSON.parse(e.data)))
+  source.addEventListener('diff', (e) => {
+    const d = JSON.parse(e.data)
+    if (d.changes?.length || d.meta !== undefined) applyRemote(d)
+    advanceSeq(d.seq)
+  })
   source.addEventListener('logout', () => {
     disconnect()
     clearData()
@@ -181,7 +214,9 @@ export async function logout() {
 export async function initRemote() {
   setPersistence(persistAdapter)
   // Yozuvlar hali serverga o'tkazilmagan: brauzerda o'zgartirish taqiqlanadi
-  setReadOnly("Server rejimida bu amal hozircha ishlamaydi — ma'lumotlarni o'zgartirish keyingi yangilanishda qo'shiladi.")
+  // Server rejimida barcha yozuvlar buyruqlar orqali serverda bajariladi (src/db/actions.js).
+  // Brauzerdagi nusxani to'g'ridan-to'g'ri o'zgartirishga urinish — dasturdagi xato; uni darhol ko'rsatamiz.
+  setReadOnly("Ichki xato: bu amal serverga yuborilmadi. Sahifani yangilab, qayta urinib ko'ring.")
   const info = await refreshSession()
   if (info.user) {
     try {

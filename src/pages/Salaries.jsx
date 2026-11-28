@@ -7,8 +7,8 @@ import { PageHeader, Panel, Ledger, StatusBadge, Empty } from '../components/ui.
 import DataTable, { stop } from '../components/DataTable.jsx'
 import { EntityModal } from '../components/Form.jsx'
 import { useToast, useConfirm } from '../context/UI.jsx'
-import { remove } from '../db/store.js'
-import { generateSalaries, updateSalary, paySalary, unpaySalary, calcSalaryBase, SALARY_TYPES } from '../logic/salary.js'
+import { exec, deleteRow } from '../db/actions.js'
+import { calcSalaryBase, SALARY_TYPES } from '../logic/salary.js'
 import { today, monthStart, addMonths } from '../lib/dates.js'
 import { fmtMoney, fmtMonth, fmtDateTime, sum, cap } from '../lib/format.js'
 
@@ -45,16 +45,16 @@ export default function Salaries() {
     })
     if (!ok) return
     try {
-      const r = generateSalaries(period, { branchId })
+      const r = await exec('salaries.generate', { period, branchId })
       toast.success(`${r.created} ta yangi, ${r.updated} ta yangilandi`)
     } catch (e) {
       toast.error(e.message)
     }
   }
 
-  const pay = (s) => {
+  const pay = async (s) => {
     try {
-      paySalary(s.id)
+      await exec('salaries.pay', { id: s.id })
       toast.success(`${names.get(s.employee_id)}: to'landi`)
     } catch (e) {
       toast.error(e.message)
@@ -62,13 +62,18 @@ export default function Salaries() {
   }
   const unpay = async (s) => {
     const ok = await confirm({ title: "To'lovni bekor qilish", message: "Ish haqi yana «hisoblangan» holatiga qaytadi.", confirmText: 'Qaytarish' })
-    if (ok) unpaySalary(s.id)
+    if (!ok) return
+    try {
+      await exec('salaries.unpay', { id: s.id })
+    } catch (e) {
+      toast.error(e.message)
+    }
   }
   const del = async (s) => {
     const ok = await confirm({ title: "Yozuvni o'chirish", message: `${names.get(s.employee_id)}: ${fmtMonth(s.period_month)} ish haqi yozuvi o'chiriladi.`, confirmText: "O'chirish", danger: true })
     if (!ok) return
     try {
-      remove('salaries', s.id)
+      await deleteRow('salaries', s.id)
       toast.success("O'chirildi")
     } catch (e) {
       toast.error(e.message)
@@ -163,7 +168,7 @@ export default function Salaries() {
         ]}
         initial={edit ? { bonus: edit.bonus, penalty: edit.penalty } : {}}
         intro={edit && <div className="form-note">Asosiy summa: <b>{fmtMoney(edit.base_amount)}</b>. Jami = asosiy + bonus − jarima.</div>}
-        onSubmit={(v) => updateSalary(edit.id, { bonus: v.bonus || 0, penalty: v.penalty || 0 })}
+        onSubmit={(v) => exec('salaries.update', { id: edit.id, bonus: v.bonus || 0, penalty: v.penalty || 0 })}
         successText="Saqlandi"
       />
     </div>

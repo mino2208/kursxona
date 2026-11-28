@@ -9,8 +9,7 @@ import DataTable from '../components/DataTable.jsx'
 import EmployeeModal from '../forms/EmployeeModal.jsx'
 import { salaryText } from './Employees.jsx'
 import { useToast, useConfirm } from '../context/UI.jsx'
-import { remove, transaction } from '../db/store.js'
-import { assertAdminRemains } from '../logic/auth.js'
+import { exec } from '../db/actions.js'
 import { calcSalaryBase, SALARY_TYPES } from '../logic/salary.js'
 import { today, monthStart, monthEnd } from '../lib/dates.js'
 import { fmtMoney, fmtDate, fmtMonth, fmtPhone, fmtDateTime, cap } from '../lib/format.js'
@@ -52,11 +51,7 @@ export default function EmployeeDetail() {
     const ok = await confirm({ title: "Xodimni o'chirish", message: `${user.full_name} va uning login hisobi o'chiriladi. Guruh, dars yoki to'lovlarda qatnashgan bo'lsa, o'chirib bo'lmaydi — holatini «ketgan» qiling.`, confirmText: "O'chirish", danger: true })
     if (!ok) return
     try {
-      transaction(() => {
-        remove('employees', emp.id)
-        remove('users', emp.user_id)
-        assertAdminRemains()
-      })
+      await exec('employees.delete', { id: emp.id })
       toast.success("Xodim o'chirildi")
       navigate('/employees')
     } catch (e) {

@@ -2,13 +2,12 @@ import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Pencil, Trash2, ExternalLink } from 'lucide-react'
 import { useTable, useRecord, useById } from '../db/hooks.js'
-import { useAuth } from '../context/Auth.jsx'
 import { useScope, useEmployeeNames } from '../db/lookups.js'
 import { PageHeader, Panel, Badge, Empty, KV } from '../components/ui.jsx'
 import { EntityModal } from '../components/Form.jsx'
 import { HomeworkModal } from '../forms/AcademicModals.jsx'
 import { useToast, useConfirm } from '../context/UI.jsx'
-import { insert, update, remove, transaction } from '../db/store.js'
+import { exec, deleteRow } from '../db/actions.js'
 import { enrollmentActiveOn } from '../logic/academic.js'
 import { fmtDate, fmtDateTime } from '../lib/format.js'
 
@@ -17,7 +16,6 @@ export default function HomeworkDetail() {
   const hw = useRecord('homeworks', id)
   const lesson = useRecord('lessons', hw?.lesson_id)
   const group = useRecord('groups', lesson?.group_id)
-  const { employee } = useAuth()
   const { groupIds } = useScope()
   const names = useEmployeeNames()
   const submissions = useTable('homework_submissions')
@@ -52,21 +50,13 @@ export default function HomeworkDetail() {
   const changed = roster.filter((s) => String(scores[s.id] ?? '') !== String(subs.get(s.id)?.score ?? ''))
   const badScore = changed.find((s) => scores[s.id] !== '' && (!/^\d+$/.test(String(scores[s.id])) || Number(scores[s.id]) > hw.max_score))
 
-  const saveScores = () => {
+  const saveScores = async () => {
     if (badScore) {
       toast.error(`${badScore.full_name}: ball 0 dan ${hw.max_score} gacha butun son bo'lsin`)
       return
     }
     try {
-      transaction(() => {
-        for (const s of changed) {
-          const v = scores[s.id] === '' ? null : Number(scores[s.id])
-          const ex = subs.get(s.id)
-          const patch = { score: v, checked_by: v == null ? null : employee?.id ?? null, checked_at: v == null ? null : new Date().toISOString() }
-          if (ex) update('homework_submissions', ex.id, patch)
-          else if (v != null) insert('homework_submissions', { homework_id: hw.id, student_id: s.id, ...patch })
-        }
-      })
+      await exec('homeworks.grade', { homeworkId: hw.id, scores: Object.fromEntries(changed.map((s) => [s.id, scores[s.id] === '' ? null : Number(scores[s.id])])) })
       toast.success('Baholar saqlandi')
     } catch (e) {
       toast.error(e.message)
@@ -77,7 +67,7 @@ export default function HomeworkDetail() {
     const ok = await confirm({ title: "Vazifani o'chirish", message: "Vazifa va barcha javoblar o'chiriladi.", confirmText: "O'chirish", danger: true })
     if (!ok) return
     try {
-      remove('homeworks', hw.id)
+      await deleteRow('homeworks', hw.id)
       toast.success("Vazifa o'chirildi")
       navigate('/homeworks')
     } catch (e) {
@@ -204,11 +194,7 @@ export default function HomeworkDetail() {
           { name: 'submitted_at', label: 'Topshirilgan vaqt', type: 'datetime', required: true },
         ]}
         initial={answerSub ? { ...answerSub } : { submitted_at: new Date().toISOString() }}
-        onSubmit={(v) => {
-          const data = { answer_text: v.answer_text, file_url: v.file_url, submitted_at: v.submitted_at }
-          if (answerSub) update('homework_submissions', answerSub.id, data)
-          else insert('homework_submissions', { homework_id: hw.id, student_id: answerFor.id, ...data })
-        }}
+        onSubmit={(v) => exec('homeworks.answer', { homeworkId: hw.id, studentId: answerFor.id, answer_text: v.answer_text, file_url: v.file_url, submitted_at: v.submitted_at })}
         successText="Javob saqlandi"
       />
     </div>

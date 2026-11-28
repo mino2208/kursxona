@@ -3,11 +3,10 @@ import { useNavigate } from 'react-router-dom'
 import { EntityModal } from '../components/Form.jsx'
 import { useTable } from '../db/hooks.js'
 import { useAuth } from '../context/Auth.jsx'
-import { insert, update, transaction, rows, DbError } from '../db/store.js'
-import { enroll, activeCount } from '../logic/academic.js'
+import { exec } from '../db/actions.js'
+import { activeCount } from '../logic/academic.js'
 import { enumOptions } from '../db/schema.js'
 import { today } from '../lib/dates.js'
-import { digits } from '../lib/format.js'
 
 /** Yangi o'quvchi (ixtiyoriy: ota-ona va guruhga yozish bilan) yoki tahrirlash */
 export default function StudentModal({ open, onClose, student = null, presetGroupId = null, onSaved, goToNew = true }) {
@@ -55,20 +54,9 @@ export default function StudentModal({ open, onClose, student = null, presetGrou
     ? { ...student }
     : { branch_id: branchId || branches[0]?.id || null, group_id: presetGroupId, enroll_status: 'faol', joined_at: today(), discount_percent: 0, parent_relation: 'ona' }
 
-  const submit = (v) => {
-    const dup = rows('students').find((s) => s.id !== student?.id && digits(s.phone) === digits(v.phone) && s.full_name.toLowerCase() === v.full_name.toLowerCase())
-    if (dup) throw new DbError(`Bu ism va telefon bilan o'quvchi allaqachon bor (#${dup.id})`, { field: 'full_name' })
-    const saved = transaction(() => {
-      const data = { full_name: v.full_name, phone: v.phone, birth_date: v.birth_date, gender: v.gender, branch_id: v.branch_id, address: v.address }
-      if (!isNew) return update('students', student.id, { ...data, status: v.status })
-      const s = insert('students', { ...data, status: 'faol' })
-      if (v.group_id) enroll(s.id, v.group_id, { status: v.enroll_status || 'faol', joined_at: v.joined_at || today(), discount_percent: v.discount_percent || 0 })
-      if (v.parent_name) {
-        const p = insert('parents', { full_name: v.parent_name, phone: v.parent_phone })
-        insert('student_parents', { student_id: s.id, parent_id: p.id, relation: v.parent_relation })
-      }
-      return s
-    })
+  const submit = async (v) => {
+    // Takrorlanishni tekshirish va saqlash — buyruq ichida (serverda barcha o'quvchilar ko'rinadi)
+    const saved = await exec('students.save', { id: student?.id ?? null, values: v })
     onSaved?.(saved)
     if (isNew && goToNew) navigate(`/students/${saved.id}`)
   }

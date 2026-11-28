@@ -48,10 +48,10 @@ export function createStreamHub({ engine, auth, pool, log = console }) {
     const view = computeView(engine.getState(), ctx)
     conn.sent = rememberView(view)
     conn.metaJson = JSON.stringify(view.meta)
-    write(conn, 'snapshot', view)
+    write(conn, 'snapshot', { ...view, seq: engine.getSeq() })
   }
 
-  function update(conn, full) {
+  function update(conn, full, info = {}) {
     const ctx = viewerContext(engine.getState(), conn.userId)
     if (!ctx) return logout(conn, 'inactive')
     if (full) return snapshot(conn, ctx)
@@ -60,13 +60,16 @@ export function createStreamHub({ engine, auth, pool, log = console }) {
     const metaJson = JSON.stringify(view.meta)
     const metaChanged = metaJson !== conn.metaJson
     conn.metaJson = metaJson
-    if (changes.length || metaChanged) write(conn, 'diff', { changes, meta: metaChanged ? view.meta : undefined })
+    // Buyruq egasiga o'zgarish ko'rinmasa ham bo'sh 'diff' yuboriladi — u natijani kutib turibdi (seq)
+    if (changes.length || metaChanged || info.actorId === conn.userId) {
+      write(conn, 'diff', { changes, meta: metaChanged ? view.meta : undefined, seq: info.seq })
+    }
   }
 
-  engine.onCommit((diff) => {
+  engine.onCommit((diff, info) => {
     for (const conn of Array.from(conns)) {
       try {
-        update(conn, !!diff.full)
+        update(conn, !!diff.full, info)
       } catch (e) {
         log.error('[stream] yangilanishda xato:', e)
         close(conn)

@@ -5,7 +5,7 @@ import { PageHeader, Panel, Badge, Empty } from '../components/ui.jsx'
 import DataTable, { stop } from '../components/DataTable.jsx'
 import { EntityModal } from '../components/Form.jsx'
 import { useToast, useConfirm } from '../context/UI.jsx'
-import { insert, update, remove } from '../db/store.js'
+import { saveRow, deleteRow } from '../db/actions.js'
 import { fmtPhone } from '../lib/format.js'
 
 export default function Branches() {
@@ -21,7 +21,7 @@ export default function Branches() {
     const ok = await confirm({ title: "Filialni o'chirish", message: `«${b.name}» o'chiriladi. Xona, guruh yoki o'quvchi bog'langan bo'lsa, o'chirib bo'lmaydi — «faol emas» qiling.`, confirmText: "O'chirish", danger: true })
     if (!ok) return
     try {
-      remove('branches', b.id)
+      await deleteRow('branches', b.id)
       toast.success("Filial o'chirildi")
     } catch (e) {
       toast.error(e.message)
@@ -63,7 +63,7 @@ export default function Branches() {
           { name: 'is_active', label: 'Faol', type: 'checkbox', checkLabel: 'Filial faol' },
         ]}
         initial={edit || { is_active: true }}
-        onSubmit={(v) => (edit ? update('branches', edit.id, v) : insert('branches', v))}
+        onSubmit={(v) => saveRow('branches', edit?.id, v)}
         successText="Saqlandi"
       />
     </div>

@@ -7,7 +7,7 @@ import { useEmployeeNames, useScheduleText } from '../db/lookups.js'
 import { PageHeader, Panel, Tabs, Ledger, Empty, Badge, StatusBadge } from '../components/ui.jsx'
 import { EntityModal } from '../components/Form.jsx'
 import { FinanceTab, AttendanceTab, GradesTab } from './StudentDetail.jsx'
-import { insert, update } from '../db/store.js'
+import { exec } from '../db/actions.js'
 import { attendanceStats, enrollmentActiveOn, lessonEnd } from '../logic/academic.js'
 import { today, addDays, isoWeekday, tsDate } from '../lib/dates.js'
 import { fmtMoney, fmtDate, fmtDateTime, fmtTime, WEEKDAYS, relDay, pct, sum } from '../lib/format.js'
@@ -205,11 +205,7 @@ export default function Cabinet() {
           { name: 'file_url', label: 'Fayl yoki GitHub havolasi', type: 'url', span: true, placeholder: 'https://…', validate: (v) => (v && !/^https?:\/\//i.test(v) ? 'Havola http:// yoki https:// bilan boshlansin' : null) },
         ]}
         initial={answer?.sub ? { answer_text: answer.sub.answer_text, file_url: answer.sub.file_url } : {}}
-        onSubmit={(v) => {
-          const data = { answer_text: v.answer_text, file_url: v.file_url, submitted_at: new Date().toISOString() }
-          if (answer.sub) update('homework_submissions', answer.sub.id, data)
-          else insert('homework_submissions', { homework_id: answer.h.id, student_id: student.id, ...data })
-        }}
+        onSubmit={(v) => exec('homeworks.answer', { homeworkId: answer.h.id, answer_text: v.answer_text, file_url: v.file_url })}
         successText="Javob yuborildi"
         submitText="Yuborish"
       />

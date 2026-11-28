@@ -7,7 +7,7 @@ import { PageHeader, Panel, Badge, Empty } from '../components/ui.jsx'
 import DataTable, { stop } from '../components/DataTable.jsx'
 import { EntityModal } from '../components/Form.jsx'
 import { useToast, useConfirm } from '../context/UI.jsx'
-import { insert, update, remove, transaction } from '../db/store.js'
+import { exec, deleteRow } from '../db/actions.js'
 import { fmtPhone } from '../lib/format.js'
 
 export default function Parents() {
@@ -39,7 +39,7 @@ export default function Parents() {
     const ok = await confirm({ title: "Ota-onani o'chirish", message: `${p.full_name} o'chiriladi va farzandlaridan ajratiladi.`, confirmText: "O'chirish", danger: true })
     if (!ok) return
     try {
-      remove('parents', p.id)
+      await deleteRow('parents', p.id)
       toast.success("O'chirildi")
     } catch (e) {
       toast.error(e.message)
@@ -130,15 +130,7 @@ export default function Parents() {
         title={edit ? 'Ota-onani tahrirlash' : "Ota-ona qo'shish"}
         fields={fields}
         initial={edit || { relation: 'ona' }}
-        onSubmit={(v) =>
-          transaction(() => {
-            const data = { full_name: v.full_name, phone: v.phone, telegram_id: v.telegram_id }
-            if (edit) return update('parents', edit.id, data)
-            const p = insert('parents', data)
-            if (v.student_id) insert('student_parents', { student_id: v.student_id, parent_id: p.id, relation: v.relation })
-            return p
-          })
-        }
+        onSubmit={(v) => exec('parents.save', { id: edit?.id ?? null, values: v })}
         successText="Saqlandi"
       />
     </div>

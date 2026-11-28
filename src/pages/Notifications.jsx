@@ -6,8 +6,9 @@ import { PageHeader, Panel, StatusBadge, Segmented, Empty, Banner } from '../com
 import DataTable, { stop } from '../components/DataTable.jsx'
 import { EntityModal } from '../components/Form.jsx'
 import { useToast, useConfirm } from '../context/UI.jsx'
-import { remove, update } from '../db/store.js'
-import { createNotification, createDebtReminders, markNotification, sendTelegram, smsLink, recipientOf, debtReminderText, isBotToken } from '../logic/crm.js'
+import { exec, deleteRow, sendTelegramViaServer } from '../db/actions.js'
+import { SERVER_MODE } from '../lib/mode.js'
+import { sendTelegram, smsLink, recipientOf, debtReminderText, isBotToken } from '../logic/crm.js'
 import { enumOptions, enumLabel } from '../db/schema.js'
 import { fmtPhone, fmtDateTime, fmtMoney } from '../lib/format.js'
 
@@ -77,7 +78,7 @@ export function NotifyModal({ open, onClose, preset = null }) {
       onSubmit={(v) => {
         const kind = preset?.kind || v.kind
         const id = preset?.id || v.target
-        createNotification({ user_id: kind === 'user' ? id : null, student_id: kind === 'student' ? id : null, parent_id: kind === 'parent' ? id : null, channel: v.channel, message: v.message })
+        return exec('notifications.create', { user_id: kind === 'user' ? id : null, student_id: kind === 'student' ? id : null, parent_id: kind === 'parent' ? id : null, channel: v.channel, message: v.message })
       }}
       successText="Xabar navbatga qo'shildi"
       submitText="Saqlash"
@@ -107,34 +108,55 @@ export default function Notifications() {
     return r.person
   }
 
+  const mark = (n, status) => exec('notifications.mark', { id: n.id, status })
+
   const sendOne = async (n) => {
     const p = contact(n)
+    if (n.channel === 'telegram' && SERVER_MODE) {
+      // Server rejimida token brauzerga berilmaydi — xabarni server yuboradi va holatini belgilaydi
+      try {
+        await sendTelegramViaServer(n.id)
+        return true
+      } catch (e) {
+        toast.error(e.message)
+        return false
+      }
+    }
+    try {
+      return await sendLocal(n, p)
+    } catch (e) {
+      toast.error(e.message)
+      return false
+    }
+  }
+
+  const sendLocal = async (n, p) => {
     if (n.channel === 'telegram') {
       if (!isBotToken(settings.telegramToken)) {
         toast.error('Telegram bot tokeni kiritilmagan — Sozlamalar bo‘limida kiriting')
         return false
       }
       if (!p?.telegram_id) {
-        markNotification(n.id, 'xato')
+        await mark(n, 'xato')
         toast.error(`${p?.full_name || 'Qabul qiluvchi'}: Telegram chat ID yo'q`)
         return false
       }
       try {
         await sendTelegram(settings.telegramToken, p.telegram_id, n.message)
-        markNotification(n.id, 'yuborildi')
+        await mark(n, 'yuborildi')
         return true
       } catch (e) {
-        markNotification(n.id, 'xato')
+        await mark(n, 'xato')
         toast.error(`Telegram: ${e.message}`)
         return false
       }
     }
     if (n.channel === 'sms') {
       if (p?.phone) window.location.href = smsLink(p.phone, n.message)
-      markNotification(n.id, 'yuborildi')
+      await mark(n, 'yuborildi')
       return true
     }
-    markNotification(n.id, 'yuborildi')
+    await mark(n, 'yuborildi')
     return true
   }
 
@@ -152,15 +174,23 @@ export default function Notifications() {
   const reminders = async () => {
     const ok = await confirm({ title: 'Qarzdorlarga eslatma', message: `${debtors.length} ta qarzdor o'quvchi uchun eslatma navbatga qo'shiladi (Telegram ID si bor ota-onaga Telegram orqali, qolganlarga SMS). Jami qarz: ${fmtMoney(-debtors.reduce((a, s) => a + s.balance, 0))}.`, confirmText: 'Navbatga qo‘shish' })
     if (!ok) return
-    const n = createDebtReminders(debtors.map((s) => s.id))
-    toast.success(`${n} ta eslatma navbatga qo'shildi`)
-    setStatus('navbatda')
+    try {
+      const n = await exec('notifications.debtReminders', { studentIds: debtors.map((s) => s.id) })
+      toast.success(`${n} ta eslatma navbatga qo'shildi`)
+      setStatus('navbatda')
+    } catch (e) {
+      toast.error(e.message)
+    }
   }
 
   const del = async (n) => {
     const ok = await confirm({ title: "Xabarni o'chirish", message: "Xabar ro'yxatdan o'chiriladi.", confirmText: "O'chirish", danger: true })
     if (!ok) return
-    remove('notifications', n.id)
+    try {
+      await deleteRow('notifications', n.id)
+    } catch (e) {
+      toast.error(e.message)
+    }
   }
 
   const columns = [
@@ -197,7 +227,7 @@ export default function Notifications() {
             </button>
           )}
           {n.status !== 'yuborildi' && (
-            <button type="button" className="btn btn-sm btn-ghost btn-icon" aria-label="Yuborildi deb belgilash" title="Yuborildi deb belgilash" onClick={stop(() => update('notifications', n.id, { status: 'yuborildi', sent_at: new Date().toISOString() }))}>
+            <button type="button" className="btn btn-sm btn-ghost btn-icon" aria-label="Yuborildi deb belgilash" title="Yuborildi deb belgilash" onClick={stop(() => mark(n, 'yuborildi').catch((e) => toast.error(e.message)))}>
               <Check />
             </button>
           )}
@@ -227,7 +257,7 @@ export default function Notifications() {
           </>
         }
       />
-      {!isBotToken(settings.telegramToken) && queued.some((n) => n.channel === 'telegram') && (
+      {!isBotToken(settings.telegramToken) && !settings.telegramConfigured && queued.some((n) => n.channel === 'telegram') && (
         <Banner>Navbatda Telegram xabarlari bor, lekin bot tokeni kiritilmagan. Sozlamalar → Telegram bot bo&apos;limida kiriting yoki xabarni qo&apos;lda yuborib, «yuborildi» deb belgilang.</Banner>
       )}
       <Panel flush>

@@ -5,7 +5,7 @@ import { PageHeader, Panel, Tabs, Badge, Empty } from '../components/ui.jsx'
 import DataTable, { stop } from '../components/DataTable.jsx'
 import { EntityModal } from '../components/Form.jsx'
 import { useToast, useConfirm } from '../context/UI.jsx'
-import { insert, update, remove } from '../db/store.js'
+import { saveRow, deleteRow } from '../db/actions.js'
 import { enumOptions } from '../db/schema.js'
 import { fmtMoney, cap } from '../lib/format.js'
 
@@ -30,7 +30,7 @@ export default function Courses() {
     const ok = await confirm({ title: `${label}ni o'chirish`, message: `«${row.name}» o'chiriladi.`, confirmText: "O'chirish", danger: true })
     if (!ok) return
     try {
-      remove(table, row.id)
+      await deleteRow(table, row.id)
       toast.success("O'chirildi")
     } catch (e) {
       toast.error(e.message)
@@ -103,7 +103,7 @@ export default function Courses() {
         title={edit ? 'Kursni tahrirlash' : 'Yangi kurs'}
         fields={courseFields}
         initial={edit || { duration_months: 6, lessons_per_week: 3, lesson_minutes: 90, is_active: true, category_id: categoriesList[0]?.id }}
-        onSubmit={(v) => (edit ? update('courses', edit.id, v) : insert('courses', v))}
+        onSubmit={(v) => saveRow('courses', edit?.id, v)}
         successText={edit ? 'Kurs saqlandi' : "Kurs qo'shildi"}
         size="lg"
       />
@@ -113,7 +113,7 @@ export default function Courses() {
         title={editCat ? "Yo'nalishni tahrirlash" : "Yangi yo'nalish"}
         fields={catFields}
         initial={editCat || {}}
-        onSubmit={(v) => (editCat ? update('course_categories', editCat.id, v) : insert('course_categories', v))}
+        onSubmit={(v) => saveRow('course_categories', editCat?.id, v)}
         successText="Saqlandi"
       />
     </div>

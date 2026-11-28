@@ -7,7 +7,7 @@ import { PageHeader, Panel, Badge, Empty } from '../components/ui.jsx'
 import DataTable, { stop } from '../components/DataTable.jsx'
 import { EntityModal } from '../components/Form.jsx'
 import { useToast, useConfirm } from '../context/UI.jsx'
-import { insert, update, remove } from '../db/store.js'
+import { saveRow, deleteRow } from '../db/actions.js'
 import { ACTIVE_GROUP } from '../logic/academic.js'
 import { timeToMin } from '../lib/dates.js'
 
@@ -44,7 +44,7 @@ export default function Rooms() {
     const ok = await confirm({ title: "Xonani o'chirish", message: `«${r.name}» o'chiriladi. Guruh yoki darslarda ishlatilgan bo'lsa, o'chirib bo'lmaydi — «faol emas» qiling.`, confirmText: "O'chirish", danger: true })
     if (!ok) return
     try {
-      remove('rooms', r.id)
+      await deleteRow('rooms', r.id)
       toast.success("Xona o'chirildi")
     } catch (e) {
       toast.error(e.message)
@@ -105,7 +105,7 @@ export default function Rooms() {
           { name: 'is_active', label: 'Faol', type: 'checkbox', checkLabel: 'Xona ishlatiladi' },
         ]}
         initial={edit || { is_active: true, capacity: 12, branch_id: branchId || branchesList[0]?.id }}
-        onSubmit={(v) => (edit ? update('rooms', edit.id, v) : insert('rooms', v))}
+        onSubmit={(v) => saveRow('rooms', edit?.id, v)}
         successText="Saqlandi"
       />
     </div>

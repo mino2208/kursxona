@@ -8,12 +8,12 @@ import DataTable, { stop } from '../components/DataTable.jsx'
 import { EntityModal, SelectInput } from '../components/Form.jsx'
 import { HBars } from '../components/Charts.jsx'
 import { useToast, useConfirm } from '../context/UI.jsx'
-import { insert, update, remove } from '../db/store.js'
+import { saveRow, deleteRow } from '../db/actions.js'
 import { today, monthStart, addMonths } from '../lib/dates.js'
 import { fmtMoney, fmtDate, fmtMonth, sum } from '../lib/format.js'
 
 export default function Expenses() {
-  const { user, branchId: myBranch } = useAuth()
+  const { branchId: myBranch } = useAuth()
   const { inBranch } = useScope()
   const expenses = useTable('expenses')
   const categoriesList = useTable('expense_categories')
@@ -46,7 +46,7 @@ export default function Expenses() {
     const ok = await confirm({ title: "O'chirish", message: text, confirmText: "O'chirish", danger: true })
     if (!ok) return
     try {
-      remove(table, row.id)
+      await deleteRow(table, row.id)
       toast.success("O'chirildi")
     } catch (e) {
       toast.error(e.message)
@@ -150,7 +150,7 @@ export default function Expenses() {
         title={edit ? 'Xarajatni tahrirlash' : "Xarajat qo'shish"}
         fields={fields}
         initial={edit || { expense_date: today(), branch_id: myBranch || branchesList[0]?.id, category_id: categoriesList[0]?.id }}
-        onSubmit={(v) => (edit ? update('expenses', edit.id, v) : insert('expenses', { ...v, created_by: user.id }))}
+        onSubmit={(v) => saveRow('expenses', edit?.id, v)}
         successText="Saqlandi"
       />
       <EntityModal
@@ -159,7 +159,7 @@ export default function Expenses() {
         title={editCat ? 'Xarajat turini tahrirlash' : 'Yangi xarajat turi'}
         fields={[{ name: 'name', label: 'Nomi', required: true, span: true, maxLength: 100 }]}
         initial={editCat || {}}
-        onSubmit={(v) => (editCat ? update('expense_categories', editCat.id, v) : insert('expense_categories', v))}
+        onSubmit={(v) => saveRow('expense_categories', editCat?.id, v)}
         successText="Saqlandi"
       />
     </div>

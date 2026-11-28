@@ -6,7 +6,7 @@ import { useScope } from '../db/lookups.js'
 import { PageHeader, Panel, Badge, Empty, Ledger } from '../components/ui.jsx'
 import { ExamModal } from '../forms/AcademicModals.jsx'
 import { useToast, useConfirm } from '../context/UI.jsx'
-import { insert, update, remove, transaction } from '../db/store.js'
+import { exec, deleteRow } from '../db/actions.js'
 import { enrollmentActiveOn } from '../logic/academic.js'
 import { fmtDate, cap, pct } from '../lib/format.js'
 
@@ -55,25 +55,13 @@ export default function ExamDetail() {
     return v !== '' && (Number.isNaN(Number(v)) || Number(v) < 0 || Number(v) > exam.max_score)
   })
 
-  const save = () => {
+  const save = async () => {
     if (invalid) {
       toast.error(`${invalid.full_name}: ball 0 dan ${exam.max_score} gacha bo'lsin`)
       return
     }
     try {
-      transaction(() => {
-        for (const s of changed) {
-          const v = get(s.id)
-          const r = existing.get(s.id)
-          if (v.score === '') {
-            if (r) remove('exam_results', r.id)
-            continue
-          }
-          const data = { score: Number(String(v.score).replace(',', '.')), comment: v.comment || null }
-          if (r) update('exam_results', r.id, data)
-          else insert('exam_results', { exam_id: exam.id, student_id: s.id, ...data })
-        }
-      })
+      await exec('exams.saveResults', { examId: exam.id, results: Object.fromEntries(changed.map((s) => [s.id, { score: get(s.id).score, comment: get(s.id).comment || null }])) })
       toast.success('Natijalar saqlandi')
     } catch (e) {
       toast.error(e.message)
@@ -84,7 +72,7 @@ export default function ExamDetail() {
     const ok = await confirm({ title: "Imtihonni o'chirish", message: "Imtihon va barcha natijalar o'chiriladi.", confirmText: "O'chirish", danger: true })
     if (!ok) return
     try {
-      remove('exams', exam.id)
+      await deleteRow('exams', exam.id)
       toast.success("Imtihon o'chirildi")
       navigate('/exams')
     } catch (e) {

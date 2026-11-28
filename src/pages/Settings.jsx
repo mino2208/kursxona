@@ -6,7 +6,9 @@ import { PageHeader, Panel, KV, Badge } from '../components/ui.jsx'
 import { useForm, FormFields, validateFields, cleanValues, Field, TextInput } from '../components/Form.jsx'
 import Modal from '../components/Modal.jsx'
 import { useToast, useConfirm } from '../context/UI.jsx'
-import { updateSettings, exportData, importData, replaceState, emptyState, getState, storageEstimate } from '../db/store.js'
+import { exportData, importData, replaceState, emptyState, getState, storageEstimate } from '../db/store.js'
+import { exec } from '../db/actions.js'
+import { SERVER_MODE } from '../lib/mode.js'
 import { seedDemo } from '../db/seed.js'
 import { fullSQL } from '../db/sql.js'
 import { TABLES } from '../db/schema.js'
@@ -15,7 +17,7 @@ import { downloadText } from '../lib/download.js'
 import { today } from '../lib/dates.js'
 import { fmtNum, fmtDateTime } from '../lib/format.js'
 
-const BACKENDS = { indexeddb: 'IndexedDB (brauzer bazasi)', localstorage: 'localStorage', memory: 'Vaqtinchalik xotira (saqlanmaydi)' }
+const BACKENDS = { server: 'Server (PostgreSQL)', indexeddb: 'IndexedDB (brauzer bazasi)', localstorage: 'localStorage', memory: 'Vaqtinchalik xotira (saqlanmaydi)' }
 
 export default function Settings() {
   const settings = useSettings()
@@ -40,13 +42,18 @@ export default function Settings() {
     { name: 'receiptNote', label: 'Chek ostidagi matn', span: true, maxLength: 200 },
   ]
 
-  const saveCenter = (e) => {
+  const saveCenter = async (e) => {
     e.preventDefault()
     const errs = validateFields(fields, form.values)
     if (Object.keys(errs).length) return form.setErrors(errs)
     const v = cleanValues(fields, form.values)
-    updateSettings({ ...v, dueDay: Number(v.dueDay) })
-    toast.success('Sozlamalar saqlandi')
+    try {
+      await exec('settings.update', { patch: { ...v, dueDay: Number(v.dueDay) } })
+      toast.success('Sozlamalar saqlandi')
+    } catch (ex) {
+      if (ex.field) form.setErrors({ [ex.field]: ex.message })
+      else toast.error(ex.message)
+    }
   }
 
   const saveToken = async () => {
@@ -55,7 +62,12 @@ export default function Settings() {
       toast.error("Token formati noto'g'ri. BotFather bergan tokenni to'liq nusxalang (123456:ABC…).")
       return
     }
-    updateSettings({ telegramToken: t })
+    try {
+      await exec('settings.update', { patch: { telegramToken: t } })
+    } catch (e) {
+      toast.error(e.message)
+      return
+    }
     setBot(null)
     if (!t) {
       toast.success("Token o'chirildi")
@@ -145,7 +157,8 @@ export default function Settings() {
         <Panel title="Telegram bot">
           <div className="stack" style={{ gap: 12 }}>
             <p className="muted small">
-              Ota-onalarga Telegram orqali xabar yuborish uchun @BotFather&apos;da bot yarating va tokenni kiriting. Ota-ona botga /start yozgach, uning chat ID raqamini ota-ona kartasiga kiriting. Token faqat shu brauzerda saqlanadi.
+              Ota-onalarga Telegram orqali xabar yuborish uchun @BotFather&apos;da bot yarating va tokenni kiriting. Ota-ona botga /start yozgach, uning chat ID raqamini ota-ona kartasiga kiriting.{' '}
+              {SERVER_MODE ? 'Token serverda saqlanadi va faqat «Sozlamalar» ruxsati borlarga ko‘rinadi; xabarlarni server yuboradi.' : 'Token faqat shu brauzerda saqlanadi.'}
             </p>
             <Field label="Bot tokeni">
               <TextInput type="password" value={token} onChange={setToken} placeholder="123456789:AA…" autoComplete="off" />
@@ -170,62 +183,74 @@ export default function Settings() {
               ]}
             />
             {status.error && <div className="form-error">{status.error}</div>}
-            <p className="small muted">Ma&apos;lumotlar shu brauzerda saqlanadi. Muntazam (masalan, har hafta) zaxira nusxa oling — brauzer tozalansa yoki kompyuter almashsa, shu fayldan tiklaysiz.</p>
-            <div className="row">
-              <button type="button" className="btn btn-primary" onClick={exportJson}>
-                <Download /> Zaxira nusxa (JSON)
-              </button>
-              <button type="button" className="btn" onClick={() => fileRef.current?.click()} disabled={busy}>
-                <Upload /> Zaxiradan tiklash
-              </button>
-              <input
-                ref={fileRef}
-                type="file"
-                accept="application/json,.json"
-                hidden
-                onChange={(e) => {
-                  doImport(e.target.files?.[0])
-                  e.target.value = ''
-                }}
-              />
-            </div>
+            {SERVER_MODE ? (
+              <p className="small muted">
+                Ma&apos;lumotlar serverdagi PostgreSQL bazasida saqlanadi va barcha xodimlar uchun umumiy. Zaxira nusxa olish va tiklash hozircha serverning o&apos;zida: <span className="mono">npm run cli -- export zaxira.json</span>
+              </p>
+            ) : (
+              <p className="small muted">Ma&apos;lumotlar shu brauzerda saqlanadi. Muntazam (masalan, har hafta) zaxira nusxa oling — brauzer tozalansa yoki kompyuter almashsa, shu fayldan tiklaysiz.</p>
+            )}
+            {!SERVER_MODE && (
+              <div className="row">
+                <button type="button" className="btn btn-primary" onClick={exportJson}>
+                  <Download /> Zaxira nusxa (JSON)
+                </button>
+                <button type="button" className="btn" onClick={() => fileRef.current?.click()} disabled={busy}>
+                  <Upload /> Zaxiradan tiklash
+                </button>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="application/json,.json"
+                  hidden
+                  onChange={(e) => {
+                    doImport(e.target.files?.[0])
+                    e.target.value = ''
+                  }}
+                />
+              </div>
+            )}
           </div>
         </Panel>
-        <Panel title="PostgreSQL ga ko'chirish">
-          <div className="stack" style={{ gap: 12 }}>
-            <p className="muted small">Server (backend) ulashda: SQL faylda jadvallar, cheklovlar, indekslar va joriy ma&apos;lumotlar bor. Ishga tushirish: <span className="mono">psql -d kursxona -f fayl.sql</span></p>
-            <div className="row">
-              <button type="button" className="btn" onClick={() => exportSql(true)}>
-                <Database /> Sxema va ma&apos;lumotlar (.sql)
-              </button>
-              <button type="button" className="btn" onClick={() => exportSql(false)}>
-                <Database /> Faqat sxema
-              </button>
+        {!SERVER_MODE && (
+          <Panel title="PostgreSQL ga ko'chirish">
+            <div className="stack" style={{ gap: 12 }}>
+              <p className="muted small">Server (backend) ulashda: SQL faylda jadvallar, cheklovlar, indekslar va joriy ma&apos;lumotlar bor. Ishga tushirish: <span className="mono">psql -d kursxona -f fayl.sql</span></p>
+              <div className="row">
+                <button type="button" className="btn" onClick={() => exportSql(true)}>
+                  <Database /> Sxema va ma&apos;lumotlar (.sql)
+                </button>
+                <button type="button" className="btn" onClick={() => exportSql(false)}>
+                  <Database /> Faqat sxema
+                </button>
+              </div>
             </div>
-          </div>
-        </Panel>
+          </Panel>
+        )}
       </div>
-      <Panel title="Xavfli amallar">
-        <div className="row-between">
-          <div>
-            <b>Demo ma&apos;lumotlarni qayta yuklash</b>
-            <p className="small muted">Barcha ma&apos;lumotlar o&apos;chirilib, sinov uchun demo baza yaratiladi.</p>
+      {!SERVER_MODE && (
+        <Panel title="Xavfli amallar">
+          <div className="row-between">
+            <div>
+              <b>Demo ma&apos;lumotlarni qayta yuklash</b>
+              <p className="small muted">Barcha ma&apos;lumotlar o&apos;chirilib, sinov uchun demo baza yaratiladi.</p>
+            </div>
+            <button type="button" className="btn btn-danger" onClick={reloadDemo} disabled={busy}>
+              <RefreshCw /> Demoni yuklash
+            </button>
           </div>
-          <button type="button" className="btn btn-danger" onClick={reloadDemo} disabled={busy}>
-            <RefreshCw /> Demoni yuklash
-          </button>
-        </div>
-        <hr className="hr" style={{ margin: '14px 0' }} />
-        <div className="row-between">
-          <div>
-            <b>Hammasini o&apos;chirib, toza boshlash</b>
-            <p className="small muted">Barcha ma&apos;lumotlar butunlay o&apos;chadi va boshlang&apos;ich sozlash oynasi ochiladi.</p>
+          <hr className="hr" style={{ margin: '14px 0' }} />
+          <div className="row-between">
+            <div>
+              <b>Hammasini o&apos;chirib, toza boshlash</b>
+              <p className="small muted">Barcha ma&apos;lumotlar butunlay o&apos;chadi va boshlang&apos;ich sozlash oynasi ochiladi.</p>
+            </div>
+            <button type="button" className="btn btn-danger" onClick={() => { setWipeText(''); setWipe(true) }} disabled={busy}>
+              <Trash2 /> Hammasini o&apos;chirish
+            </button>
           </div>
-          <button type="button" className="btn btn-danger" onClick={() => { setWipeText(''); setWipe(true) }} disabled={busy}>
-            <Trash2 /> Hammasini o&apos;chirish
-          </button>
-        </div>
-      </Panel>
+        </Panel>
+      )}
       <Modal
         open={wipe}
         onClose={() => setWipe(false)}

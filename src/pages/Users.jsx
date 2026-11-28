@@ -6,8 +6,8 @@ import { PageHeader, Panel, Badge, Person, Segmented, Empty } from '../component
 import DataTable, { stop } from '../components/DataTable.jsx'
 import { EntityModal } from '../components/Form.jsx'
 import { useToast, useConfirm } from '../context/UI.jsx'
-import { update, remove, transaction, DbError } from '../db/store.js'
-import { createUser, setPassword, assertAdminRemains, validatePassword } from '../logic/auth.js'
+import { exec } from '../db/actions.js'
+import { validatePassword } from '../logic/auth.js'
 import { fmtPhone, fmtDateTime, cap } from '../lib/format.js'
 
 export default function Users() {
@@ -43,10 +43,7 @@ export default function Users() {
     const ok = await confirm({ title: "Foydalanuvchini o'chirish", message: `${u.full_name} o'chiriladi. Tizimda amal bajargan bo'lsa, o'chirib bo'lmaydi — uni bloklang.`, confirmText: "O'chirish", danger: true })
     if (!ok) return
     try {
-      transaction(() => {
-        remove('users', u.id)
-        assertAdminRemains()
-      })
+      await exec('users.delete', { id: u.id })
       toast.success("O'chirildi")
     } catch (e) {
       toast.error(e.message)
@@ -119,15 +116,7 @@ export default function Users() {
         title={edit ? 'Foydalanuvchini tahrirlash' : 'Yangi foydalanuvchi'}
         fields={fields}
         initial={edit || { is_active: true }}
-        onSubmit={(v) =>
-          transaction(() => {
-            if (!edit) return createUser(v)
-            if (edit.id === me.id && !v.is_active) throw new DbError("O'zingizni bloklay olmaysiz", { field: 'is_active' })
-            const r = update('users', edit.id, { full_name: v.full_name, phone: v.phone, role_id: v.role_id, branch_id: v.branch_id, is_active: v.is_active })
-            assertAdminRemains()
-            return r
-          })
-        }
+        onSubmit={(v) => exec('users.save', { id: edit?.id ?? null, values: v })}
         successText="Saqlandi"
       />
       <EntityModal
@@ -139,7 +128,7 @@ export default function Users() {
           { name: 'password2', label: 'Takrorlang', type: 'password', required: true, validate: (v, all) => (v !== all.password ? 'Parollar mos emas' : null) },
         ]}
         initial={{}}
-        onSubmit={(v) => setPassword(pw.id, v.password)}
+        onSubmit={(v) => exec('users.setPassword', { id: pw.id, password: v.password })}
         successText="Parol o'zgartirildi"
       />
     </div>

@@ -101,10 +101,10 @@ export function isBotToken(token) {
   return /^\d{5,}:[A-Za-z0-9_-]{20,}$/.test(String(token || '').trim())
 }
 
-export async function sendTelegram(token, chatId, text) {
+export async function sendTelegram(token, chatId, text, { signal } = {}) {
   if (!isBotToken(token)) throw new Error("Bot tokeni noto'g'ri. Sozlamalarda tekshiring.")
   const body = new URLSearchParams({ chat_id: String(chatId), text })
-  const res = await fetch(`https://api.telegram.org/bot${String(token).trim()}/sendMessage`, { method: 'POST', body })
+  const res = await fetch(`https://api.telegram.org/bot${String(token).trim()}/sendMessage`, { method: 'POST', body, signal })
   let data = null
   try {
     data = await res.json()

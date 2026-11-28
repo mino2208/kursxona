@@ -5,9 +5,9 @@ import Modal from '../components/Modal.jsx'
 import { Field, Combo, MoneyInput, SelectInput, DateTimeInput, TextArea } from '../components/Form.jsx'
 import { Segmented } from '../components/ui.jsx'
 import { useTable, useById } from '../db/hooks.js'
-import { useAuth } from '../context/Auth.jsx'
 import { useScope } from '../db/lookups.js'
-import { receivePayment, unpaidInvoices } from '../logic/finance.js'
+import { unpaidInvoices } from '../logic/finance.js'
+import { exec } from '../db/actions.js'
 import { enumOptions } from '../db/schema.js'
 import { fmtMoney, fmtMonth, fmtPhone } from '../lib/format.js'
 
@@ -15,7 +15,6 @@ const nowIso = () => new Date().toISOString()
 const isFuture = (ts) => new Date(ts).getTime() > Date.now() + 5 * 60000
 
 export default function PaymentModal({ open, onClose, studentId = null, invoiceId = null, onSaved }) {
-  const { user } = useAuth()
   const { studentVisible, branchId } = useScope()
   const students = useTable('students')
   const groups = useById('groups')
@@ -32,6 +31,8 @@ export default function PaymentModal({ open, onClose, studentId = null, invoiceI
   const [errors, setErrors] = useState({})
   const [error, setError] = useState(null)
   const [saved, setSaved] = useState(null)
+  // Saqlanayotganda qayta bosish ikkinchi to'lovni yaratmasin
+  const [busy, setBusy] = useState(false)
 
   // Summani taklif qilish: tanlangan hisob qoldig'i yoki umumiy qarz
   const suggest = (studentIdArg, inv) => {
@@ -83,8 +84,9 @@ export default function PaymentModal({ open, onClose, studentId = null, invoiceI
     return `${fmtMonth(i.period_month)}, ${g?.name || '—'} — qoldiq ${fmtMoney(i.remaining)}`
   }
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault()
+    if (busy) return
     const errs = {}
     if (!sid) errs.student = "O'quvchini tanlang"
     if (!(Number(amount) > 0)) errs.amount = 'Summani kiriting'
@@ -92,8 +94,9 @@ export default function PaymentModal({ open, onClose, studentId = null, invoiceI
     else if (isFuture(paidAt)) errs.paidAt = "Kelajakdagi vaqt bo'lmasin"
     setErrors(errs)
     if (Object.keys(errs).length) return
+    setBusy(true)
     try {
-      const p = receivePayment({
+      const p = await exec('payments.receive', {
         student_id: sid,
         amount: Number(amount),
         method,
@@ -101,12 +104,13 @@ export default function PaymentModal({ open, onClose, studentId = null, invoiceI
         paid_at: paidAt,
         comment,
         branch_id: branchId || student?.branch_id,
-        received_by: user.id,
       })
       setSaved(p)
       onSaved?.(p)
     } catch (ex) {
       setError(ex.message)
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -148,13 +152,14 @@ export default function PaymentModal({ open, onClose, studentId = null, invoiceI
       onClose={onClose}
       title="To'lov qabul qilish"
       onSubmit={submit}
+      busy={busy}
       footer={
         <>
-          <button type="button" className="btn" onClick={onClose}>
+          <button type="button" className="btn" onClick={onClose} disabled={busy}>
             Bekor qilish
           </button>
-          <button type="submit" className="btn btn-primary">
-            To&apos;lovni saqlash
+          <button type="submit" className="btn btn-primary" disabled={busy}>
+            {busy ? 'Saqlanmoqda…' : "To'lovni saqlash"}
           </button>
         </>
       }

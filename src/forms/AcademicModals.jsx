@@ -3,8 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { EntityModal } from '../components/Form.jsx'
 import { useTable } from '../db/hooks.js'
 import { useScope, useTeachers } from '../db/lookups.js'
-import { insert, update, rows, DbError } from '../db/store.js'
-import { generateLessons } from '../logic/academic.js'
+import { exec, saveRow } from '../db/actions.js'
 import { enumOptions } from '../db/schema.js'
 import { today, addDays, monthStart, monthEnd, atTime, minDate, maxDate, isoWeekday } from '../lib/dates.js'
 import { fmtDate, fmtTime, WD_SHORT } from '../lib/format.js'
@@ -31,15 +30,10 @@ export function LessonModal({ open, onClose, lesson = null, groupId = null }) {
 
   const initial = lesson ? { ...lesson } : { group_id: groupId, lesson_date: today(), start_time: '', teacher_id: group?.teacher_id ?? null, room_id: group?.room_id ?? null, status: 'rejada' }
 
-  const submit = (v) => {
-    const g = gid || v.group_id
-    const clash = rows('lessons').find((l) => l.id !== lesson?.id && l.group_id === g && l.lesson_date === v.lesson_date && l.start_time === v.start_time)
-    if (clash) throw new DbError('Bu guruhda shu sana va vaqtda dars allaqachon bor', { field: 'start_time' })
-    const data = { group_id: g, lesson_date: v.lesson_date, start_time: v.start_time, teacher_id: v.teacher_id, room_id: v.room_id, topic: v.topic, status: v.status }
-    if (isNew) {
-      const l = insert('lessons', data)
-      navigate(`/lessons/${l.id}`)
-    } else update('lessons', lesson.id, data)
+  const submit = async (v) => {
+    const data = { group_id: gid || v.group_id, lesson_date: v.lesson_date, start_time: v.start_time, teacher_id: v.teacher_id, room_id: v.room_id, topic: v.topic, status: v.status }
+    const l = await exec('lessons.save', { id: lesson?.id ?? null, values: data })
+    if (isNew) navigate(`/lessons/${l.id}`)
   }
 
   return <EntityModal open={open} onClose={onClose} title={isNew ? "Dars qo'shish" : 'Darsni tahrirlash'} fields={fields} initial={initial} onSubmit={submit} successText={isNew ? "Dars qo'shildi" : 'Dars saqlandi'} />
@@ -60,10 +54,7 @@ export function GenerateLessonsModal({ open, onClose, group }) {
       fields={fields}
       initial={{ from: maxDate(group?.start_date, monthStart(t)), to: minDate(group?.end_date || monthEnd(t), monthEnd(t)) }}
       intro={<div className="form-note">Guruh jadvali bo&apos;yicha tanlangan oraliqdagi yetishmayotgan darslar qo&apos;shiladi. Mavjud darslar takrorlanmaydi.</div>}
-      onSubmit={(v) => {
-        const n = generateLessons(group.id, v.from, v.to, { silent: false })
-        if (!n) throw new DbError("Yangi dars qo'shilmadi: oraliqda jadval bo'yicha barcha darslar allaqachon bor yoki guruh jadvali bo'sh")
-      }}
+      onSubmit={(v) => exec('lessons.generate', { groupId: group.id, from: v.from, to: v.to })}
       successText="Darslar yaratildi"
       submitText="Yaratish"
     />
@@ -97,8 +88,7 @@ export function HomeworkModal({ open, onClose, homework = null, lessonId = null,
 
   const submit = (v) => {
     const data = { lesson_id: presetLesson || v.lesson_id, title: v.title, description: v.description, deadline: v.deadline, max_score: v.max_score }
-    if (isNew) insert('homeworks', data)
-    else update('homeworks', homework.id, data)
+    return saveRow('homeworks', homework?.id, data)
   }
   return <EntityModal open={open} onClose={onClose} title={isNew ? 'Uy vazifasi berish' : 'Uy vazifasini tahrirlash'} fields={fields} initial={initial} onSubmit={submit} successText={isNew ? 'Uy vazifasi berildi' : 'Saqlandi'} />
 }
@@ -118,17 +108,10 @@ export function ExamModal({ open, onClose, exam = null, groupId = null }) {
     { name: 'pass_score', label: "O'tish bali", type: 'number', min: 0, validate: (v, all) => (v !== '' && v != null && Number(v) > Number(all.max_score) ? "Maksimal balldan oshmasin" : null) },
   ].filter(Boolean)
   const initial = exam ? { ...exam } : { group_id: groupId, exam_type: 'oylik', exam_date: today(), max_score: 100, pass_score: 60 }
-  const submit = (v) => {
+  const submit = async (v) => {
     const data = { group_id: exam?.group_id || groupId || v.group_id, title: v.title, exam_type: v.exam_type, exam_date: v.exam_date, max_score: v.max_score, pass_score: v.pass_score }
-    if (isNew) {
-      const e = insert('exams', data)
-      navigate(`/exams/${e.id}`)
-    } else {
-      const results = rows('exam_results').filter((r) => r.exam_id === exam.id)
-      const over = results.find((r) => r.score > v.max_score)
-      if (over) throw new DbError(`Kiritilgan natijalardan biri (${over.score}) yangi maksimal balldan katta`, { field: 'max_score' })
-      update('exams', exam.id, data)
-    }
+    const e = await exec('exams.save', { id: exam?.id ?? null, values: data })
+    if (isNew) navigate(`/exams/${e.id}`)
   }
   return <EntityModal open={open} onClose={onClose} title={isNew ? 'Yangi imtihon' : 'Imtihonni tahrirlash'} fields={fields} initial={initial} onSubmit={submit} successText={isNew ? 'Imtihon yaratildi' : 'Saqlandi'} />
 }

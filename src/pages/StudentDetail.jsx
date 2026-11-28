@@ -13,9 +13,9 @@ import { EnrollModal, EnrollmentEditModal } from '../forms/EnrollModal.jsx'
 import { CertificateModal } from './Certificates.jsx'
 import { NotifyModal } from './Notifications.jsx'
 import { useToast, useConfirm } from '../context/UI.jsx'
-import { remove, removeWhere, insert, update, transaction, blockersOf, DbError } from '../db/store.js'
-import { createUser, setPassword } from '../logic/auth.js'
-import { paidByInvoice, deletePayment } from '../logic/finance.js'
+import { DbError } from '../db/store.js'
+import { exec } from '../db/actions.js'
+import { paidByInvoice } from '../logic/finance.js'
 import { attendanceStats } from '../logic/academic.js'
 import { age, tsDate } from '../lib/dates.js'
 import { fmtMoney, fmtDate, fmtMonth, fmtPhone, fmtDateTime, sum, pct } from '../lib/format.js'
@@ -34,8 +34,12 @@ function ParentsPanel({ student, canEdit }) {
   const unlink = async (l) => {
     const ok = await confirm({ title: "Bog'lanishni olib tashlash", message: `${l.p.full_name} bu o'quvchidan ajratiladi (ota-ona yozuvi o'chmaydi).`, confirmText: 'Ajratish', danger: true })
     if (!ok) return
-    removeWhere('student_parents', (x) => x.student_id === student.id && x.parent_id === l.parent_id)
-    toast.success('Ajratildi')
+    try {
+      await exec('parents.unlink', { studentId: student.id, parentId: l.parent_id })
+      toast.success('Ajratildi')
+    } catch (e) {
+      toast.error(e.message)
+    }
   }
 
   const linked = new Set(mine.map((m) => m.parent_id))
@@ -96,12 +100,7 @@ function ParentsPanel({ student, canEdit }) {
         title="Ota-ona qo'shish"
         fields={addFields}
         initial={{ mode: 'new', relation: 'ona' }}
-        onSubmit={(v) =>
-          transaction(() => {
-            const pid = v.mode === 'existing' ? v.parent_id : insert('parents', { full_name: v.full_name, phone: v.phone, telegram_id: v.telegram_id }).id
-            insert('student_parents', { student_id: student.id, parent_id: pid, relation: v.relation })
-          })
-        }
+        onSubmit={(v) => exec('parents.link', { studentId: student.id, values: v })}
         successText="Ota-ona bog'landi"
       />
       <EntityModal
@@ -115,13 +114,7 @@ function ParentsPanel({ student, canEdit }) {
           { name: 'relation', label: 'Kimi', type: 'select', options: ['ota', 'ona', 'aka', 'opa', 'buvi', 'bobo', 'vasiy'].map((x) => ({ value: x, label: x })) },
         ]}
         initial={edit ? { ...edit.p, relation: edit.relation } : {}}
-        onSubmit={(v) =>
-          transaction(() => {
-            update('parents', edit.parent_id, { full_name: v.full_name, phone: v.phone, telegram_id: v.telegram_id })
-            removeWhere('student_parents', (x) => x.student_id === student.id && x.parent_id === edit.parent_id, { silent: true })
-            insert('student_parents', { student_id: student.id, parent_id: edit.parent_id, relation: v.relation }, { silent: true })
-          })
-        }
+        onSubmit={(v) => exec('parents.editLink', { studentId: student.id, parentId: edit.parent_id, values: v })}
         successText="Saqlandi"
       />
     </Panel>
@@ -164,15 +157,10 @@ function CabinetPanel({ student }) {
           { name: 'password', label: 'Parol', type: 'password', required: true, hint: 'Kamida 6 ta belgi. O‘quvchiga ayting.' },
         ]}
         initial={{ phone: student.phone, password: '' }}
-        onSubmit={(v) =>
-          transaction(() => {
-            const u = createUser({ full_name: student.full_name, phone: v.phone, password: v.password, role_id: studentRole.id, branch_id: student.branch_id })
-            update('students', student.id, { user_id: u.id })
-          })
-        }
+        onSubmit={(v) => exec('students.openCabinet', { id: student.id, phone: v.phone, password: v.password })}
         successText="Kabinet ochildi"
       />
-      <EntityModal open={reset} onClose={() => setReset(false)} title="Yangi parol" fields={[{ name: 'password', label: 'Yangi parol', type: 'password', required: true, span: true }]} initial={{}} onSubmit={(v) => setPassword(user.id, v.password)} successText="Parol o'zgartirildi" />
+      <EntityModal open={reset} onClose={() => setReset(false)} title="Yangi parol" fields={[{ name: 'password', label: 'Yangi parol', type: 'password', required: true, span: true }]} initial={{}} onSubmit={(v) => exec('users.setPassword', { id: user.id, password: v.password })} successText="Parol o'zgartirildi" />
     </Panel>
   )
 }
@@ -222,7 +210,7 @@ export function FinanceTab({ student, canPay }) {
     const ok = await confirm({ title: "To'lovni o'chirish", message: `${fmtMoney(p.amount)} to'lov o'chiriladi va balans qayta hisoblanadi. Faqat xato kiritilgan to'lovni o'chiring.`, confirmText: "O'chirish", danger: true })
     if (!ok) return
     try {
-      deletePayment(p.id)
+      await exec('payments.delete', { id: p.id })
       toast.success("To'lov o'chirildi")
     } catch (e) {
       toast.error(e.message)
@@ -389,14 +377,7 @@ export default function StudentDetail() {
     const ok = await confirm({ title: "O'quvchini o'chirish", message: `${student.full_name} butunlay o'chiriladi. Guruhga yozilgan yoki to'lov qilgan bo'lsa, o'chirib bo'lmaydi — holatini «ketgan» qiling.`, confirmText: "O'chirish", danger: true })
     if (!ok) return
     try {
-      transaction(() => {
-        const uid = student.user_id
-        remove('students', student.id)
-        if (uid) {
-          if (blockersOf('users', uid).length) update('users', uid, { is_active: false })
-          else remove('users', uid)
-        }
-      })
+      await exec('students.delete', { id: student.id })
       toast.success("O'quvchi o'chirildi")
       navigate('/students')
     } catch (e) {

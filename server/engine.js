@@ -15,6 +15,8 @@ export const INSTANCE_LOCK = 2026112602
 
 export function createEngine(pool, { log = console } = {}) {
   let queue = Promise.resolve()
+  // Har bir muvaffaqiyatli yozuvning tartib raqami: brauzer o'z buyrug'i natijasi yetib kelganini shu bilan biladi
+  let seq = 0
   const commitListeners = new Set()
   // logic/auth.js dagi hashPassword/verifyPassword serverda scrypt ishlatsin
   setPasswordHasher(serverHasher)
@@ -98,8 +100,17 @@ export function createEngine(pool, { log = console } = {}) {
         store.setActor(null)
       }
       const next = store.getState()
-      if (next === prev) return { result, diff: null }
+      if (next === prev) return { result, diff: null, seq }
       const diff = diffState(prev, next)
+      // Bazaga yozishdan oldingi qo'shimcha tekshiruv (masalan, ruxsat doirasi) — xato bo'lsa hech narsa yozilmaydi
+      if (info.verify) {
+        try {
+          info.verify(prev, next, diff)
+        } catch (e) {
+          store.restoreState(prev)
+          throw e
+        }
+      }
       try {
         await writeDiff(pool, diff)
       } catch (e) {
@@ -108,8 +119,9 @@ export function createEngine(pool, { log = console } = {}) {
         throw new DbError("Ma'lumotlarni bazaga saqlab bo'lmadi. Amal bekor qilindi.", { code: 'db' })
       }
       status.lastSaved = Date.now()
-      notify(diff, info)
-      return { result, diff }
+      seq++
+      notify(diff, { ...info, actorId, seq })
+      return { result, diff, seq }
     })
   }
 
@@ -120,7 +132,8 @@ export function createEngine(pool, { log = console } = {}) {
       store.setActor(actorId)
       try {
         const result = await asyncFn()
-        notify({ full: true }, info)
+        seq++
+        notify({ full: true }, { ...info, actorId, seq })
         return { result }
       } catch (e) {
         // writeFull muvaffaqiyatsiz bo'lsa ham xotira bazadagi holat bilan bir xil qolsin
@@ -138,6 +151,7 @@ export function createEngine(pool, { log = console } = {}) {
     run,
     runExclusive,
     getState: store.getState,
+    getSeq: () => seq,
     onCommit(fn) {
       commitListeners.add(fn)
       return () => commitListeners.delete(fn)

@@ -9,8 +9,8 @@ import DataTable from '../components/DataTable.jsx'
 import Modal from '../components/Modal.jsx'
 import { EntityModal, SelectInput, Field, TextArea, DateTimeInput } from '../components/Form.jsx'
 import { useToast, useConfirm } from '../context/UI.jsx'
-import { insert, update, remove } from '../db/store.js'
-import { addLeadActivity, convertLead, findStudentByPhone, LEAD_STATUSES } from '../logic/crm.js'
+import { exec, saveRow, deleteRow } from '../db/actions.js'
+import { findStudentByPhone, LEAD_STATUSES } from '../logic/crm.js'
 import { enumOptions, enumLabel } from '../db/schema.js'
 import { activeCount } from '../logic/academic.js'
 import { today, tsDate, atTime, addDays } from '../lib/dates.js'
@@ -59,7 +59,7 @@ function LeadForm({ open, onClose, lead }) {
       title={lead ? 'Lidni tahrirlash' : 'Yangi lid'}
       fields={fields}
       initial={lead || { status: 'yangi', source: 'instagram', branch_id: branchId || branches[0]?.id || null, assigned_to: user.id }}
-      onSubmit={(v) => (lead ? update('leads', lead.id, v) : insert('leads', v))}
+      onSubmit={(v) => saveRow('leads', lead?.id, v)}
       successText={lead ? 'Lid saqlandi' : "Lid qo'shildi"}
     />
   )
@@ -84,8 +84,8 @@ function ConvertModal({ open, onClose, lead }) {
       fields={fields}
       initial={{ group_id: lead?.trial_group_id || null, enroll_status: lead?.status === 'sinov darsi' ? 'faol' : 'sinov', joined_at: today() }}
       intro={dup ? <div className="banner">Diqqat: {fmtPhone(lead.phone)} raqami bilan o&apos;quvchi allaqachon bor — <Link to={`/students/${dup.id}`}>{dup.full_name}</Link>. Davom etsangiz, yangi o&apos;quvchi yaratiladi.</div> : null}
-      onSubmit={(v) => {
-        const s = convertLead(lead.id, { group_id: v.group_id, enroll_status: v.enroll_status, joined_at: v.joined_at, birth_date: v.birth_date, gender: v.gender })
+      onSubmit={async (v) => {
+        const s = await exec('leads.convert', { id: lead.id, opts: { group_id: v.group_id, enroll_status: v.enroll_status, joined_at: v.joined_at, birth_date: v.birth_date, gender: v.gender } })
         navigate(`/students/${s.id}`)
       }}
       successText="O'quvchi yaratildi"
@@ -117,14 +117,14 @@ function LeadDrawer({ leadId, onClose }) {
   const list = activities.filter((a) => a.lead_id === lead.id).sort((a, b) => b.id - a.id)
   const student = students.find((s) => s.lead_id === lead.id)
 
-  const addAct = (e) => {
+  const addAct = async (e) => {
     e.preventDefault()
     if (!note.trim()) {
       setErr('Natijani yozing')
       return
     }
     try {
-      addLeadActivity(lead.id, { activity_type: type, note, next_contact_at: next, newStatus })
+      await exec('leads.activity', { id: lead.id, activity_type: type, note, next_contact_at: next, newStatus })
       setNote('')
       setNext(null)
       setNewStatus(null)
@@ -139,7 +139,7 @@ function LeadDrawer({ leadId, onClose }) {
     const ok = await confirm({ title: "Lidni o'chirish", message: `${lead.full_name} va uning tarixi o'chiriladi.`, confirmText: "O'chirish", danger: true })
     if (!ok) return
     try {
-      remove('leads', lead.id)
+      await deleteRow('leads', lead.id)
       toast.success("Lid o'chirildi")
       onClose()
     } catch (ex) {
@@ -272,9 +272,9 @@ export default function Leads() {
     return <span className={`lead-due ${d < T ? 'bad-text' : d === T ? 'warn-text' : 'muted'}`}>{d < T ? `Muddati o'tgan (${relDay(d)})` : d === T ? `Bugun ${fmtDateTime(n).slice(-5)}` : `${fmtDate(d)} ${fmtDateTime(n).slice(-5)}`}</span>
   }
 
-  const move = (l, status) => {
+  const move = async (l, status) => {
     try {
-      update('leads', l.id, { status })
+      await exec('leads.setStatus', { id: l.id, status })
       toast.success(`«${cap(status)}» holatiga o'tdi`)
     } catch (e) {
       toast.error(e.message)

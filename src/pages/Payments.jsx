@@ -8,7 +8,7 @@ import DataTable, { stop } from '../components/DataTable.jsx'
 import { SelectInput, DateInput } from '../components/Form.jsx'
 import PaymentModal from '../forms/PaymentModal.jsx'
 import { useToast, useConfirm } from '../context/UI.jsx'
-import { deletePayment } from '../logic/finance.js'
+import { exec } from '../db/actions.js'
 import { enumOptions, enumLabel } from '../db/schema.js'
 import { today, addDays, weekStart, monthStart, monthEnd, addMonths, tsDate } from '../lib/dates.js'
 import { fmtMoney, fmtDateTime, fmtMonth, sum } from '../lib/format.js'
@@ -67,7 +67,7 @@ export default function Payments() {
     const ok = await confirm({ title: "To'lovni o'chirish", message: `${students.get(p.student_id)?.full_name}: ${fmtMoney(p.amount)} to'lov o'chiriladi va balans qayta hisoblanadi.`, confirmText: "O'chirish", danger: true })
     if (!ok) return
     try {
-      deletePayment(p.id)
+      await exec('payments.delete', { id: p.id })
       toast.success("To'lov o'chirildi")
     } catch (e) {
       toast.error(e.message)

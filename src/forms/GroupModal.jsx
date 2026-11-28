@@ -4,7 +4,7 @@ import { EntityModal } from '../components/Form.jsx'
 import { useTable } from '../db/hooks.js'
 import { useAuth } from '../context/Auth.jsx'
 import { useTeachers } from '../db/lookups.js'
-import { saveGroup } from '../logic/academic.js'
+import { exec } from '../db/actions.js'
 import { enumOptions } from '../db/schema.js'
 import { today, addMonths, addDays, addMinutes } from '../lib/dates.js'
 import { fmtMoney } from '../lib/format.js'
@@ -117,7 +117,7 @@ export default function GroupModal({ open, onClose, group = null }) {
         ]),
   ]
 
-  const submit = (v) => {
+  const submit = async (v) => {
     const values = {
       id: group?.id,
       course_id: v.course_id,
@@ -132,7 +132,7 @@ export default function GroupModal({ open, onClose, group = null }) {
       status: v.status,
     }
     const slots = uniform ? (v.weekdays || []).map((wd) => ({ weekday: wd, start_time: v.start_time, end_time: v.end_time, room_id: v.room_id })) : null
-    const g = saveGroup(values, slots)
+    const g = await exec('groups.save', { values, slots })
     if (isNew) navigate(`/groups/${g.id}`)
   }
 

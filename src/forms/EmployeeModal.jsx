@@ -2,8 +2,8 @@ import { useNavigate } from 'react-router-dom'
 import { EntityModal } from '../components/Form.jsx'
 import { useTable, useById } from '../db/hooks.js'
 import { useAuth } from '../context/Auth.jsx'
-import { insert, update, transaction, rows, DbError } from '../db/store.js'
-import { createUser, setPassword, isAdminRole, assertAdminRemains, validatePassword } from '../logic/auth.js'
+import { exec } from '../db/actions.js'
+import { validatePassword } from '../logic/auth.js'
 import { enumOptions } from '../db/schema.js'
 import { today } from '../lib/dates.js'
 import { cap } from '../lib/format.js'
@@ -11,7 +11,7 @@ import { cap } from '../lib/format.js'
 export const POSITIONS = ["o'qituvchi", 'administrator', 'menejer', 'kassir', 'direktor', 'buxgalter', 'boshqa']
 
 export default function EmployeeModal({ open, onClose, employee = null }) {
-  const { branchId, user: me } = useAuth()
+  const { branchId } = useAuth()
   const roles = useTable('roles')
   const branches = useTable('branches')
   const users = useById('users')
@@ -49,35 +49,8 @@ export default function EmployeeModal({ open, onClose, employee = null }) {
     ? { ...employee, full_name: u?.full_name, phone: u?.phone, role_id: u?.role_id, password: '' }
     : { branch_id: branchId || branches[0]?.id, hire_date: today(), salary_type: 'fixed', status: 'faol', position: "o'qituvchi", role_id: roles.find((r) => r.name === "o'qituvchi")?.id }
 
-  const submit = (v) => {
-    const role = roles.find((r) => r.id === v.role_id)
-    const userBranch = isAdminRole(role) ? null : v.branch_id
-    const empData = {
-      branch_id: v.branch_id,
-      position: v.position,
-      specialty: v.specialty,
-      hire_date: v.hire_date,
-      salary_type: v.salary_type,
-      salary_amount: v.salary_type === 'percent' ? null : v.salary_amount,
-      salary_percent: v.salary_type === 'percent' ? v.salary_percent : null,
-      status: v.status,
-    }
-    const res = transaction(() => {
-      if (isNew) {
-        const nu = createUser({ full_name: v.full_name, phone: v.phone, password: v.password, role_id: v.role_id, branch_id: userBranch })
-        return insert('employees', { ...empData, user_id: nu.id })
-      }
-      if (employee.user_id === me.id && v.status === 'ketgan') throw new DbError("O'zingizni «ketgan» qila olmaysiz", { field: 'status' })
-      update('users', employee.user_id, { full_name: v.full_name, phone: v.phone, role_id: v.role_id, branch_id: userBranch, is_active: v.status !== 'ketgan' })
-      if (v.password) setPassword(employee.user_id, v.password)
-      const e = update('employees', employee.id, empData)
-      if (v.status === 'ketgan') {
-        const active = rows('groups').filter((g) => g.teacher_id === employee.id && (g.status === 'faol' || g.status === 'yangi'))
-        if (active.length) throw new DbError(`Avval ${active.map((g) => g.name).join(', ')} guruh(lar)iga boshqa o'qituvchi tayinlang`, { field: 'status' })
-      }
-      assertAdminRemains()
-      return e
-    })
+  const submit = async (v) => {
+    const res = await exec('employees.save', { id: employee?.id ?? null, values: v })
     if (isNew) navigate(`/employees/${res.id}`)
   }
 

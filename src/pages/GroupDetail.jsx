@@ -12,9 +12,9 @@ import GroupModal from '../forms/GroupModal.jsx'
 import { EnrollModal, EnrollmentEditModal } from '../forms/EnrollModal.jsx'
 import { LessonModal, GenerateLessonsModal, HomeworkModal, ExamModal } from '../forms/AcademicModals.jsx'
 import { useToast, useConfirm } from '../context/UI.jsx'
-import { remove } from '../db/store.js'
-import { setGroupSchedule, attendanceStats, enrollmentActiveOn, lessonEnd, saveGroup } from '../logic/academic.js'
-import { paidByInvoice, generateInvoices, planInvoices } from '../logic/finance.js'
+import { exec, deleteRow } from '../db/actions.js'
+import { attendanceStats, enrollmentActiveOn, lessonEnd } from '../logic/academic.js'
+import { paidByInvoice, planInvoices } from '../logic/finance.js'
 import { today, eachMonth, monthStart, isoWeekday, minDate, tsDate } from '../lib/dates.js'
 import { fmtMoney, fmtDate, fmtMonth, fmtTime, fmtPhone, WEEKDAYS, WD_SHORT, sum, relDay } from '../lib/format.js'
 
@@ -50,7 +50,7 @@ function StudentsTab({ group, canManage }) {
     const ok = await confirm({ title: 'Yozilishni o‘chirish', message: `${e.s.full_name} ning bu guruhdagi yozilishi o'chiriladi. Odatda «Holat → chiqqan» qilish to'g'riroq — tarix saqlanadi.`, confirmText: "O'chirish", danger: true })
     if (!ok) return
     try {
-      remove('enrollments', e.id)
+      await deleteRow('enrollments', e.id)
       toast.success("Yozilish o'chirildi")
     } catch (ex) {
       toast.error(ex.message)
@@ -289,14 +289,14 @@ function ScheduleEditModal({ open, onClose, group }) {
     }
   }
   const setRow = (i, k, v) => setRows((r) => r.map((x, j) => (j === i ? { ...x, [k]: v } : x)))
-  const save = (e) => {
+  const save = async (e) => {
     e.preventDefault()
     for (const r of rows) {
       if (!r.weekday || !r.start_time || !r.end_time) return setError("Har bir qatorda kun, boshlanish va tugash vaqtini to'ldiring")
       if (r.end_time <= r.start_time) return setError(`${WEEKDAYS[r.weekday - 1]}: tugash vaqti boshlanishdan keyin bo'lsin`)
     }
     try {
-      setGroupSchedule(group.id, rows.map((r) => ({ ...r, room_id: r.room_id || null })))
+      await exec('groups.setSchedule', { id: group.id, slots: rows.map((r) => ({ ...r, room_id: r.room_id || null })) })
       toast.success('Jadval saqlandi, kelgusi darslar yangilandi')
       onClose()
     } catch (ex) {
@@ -439,7 +439,7 @@ function FinanceTab({ group, canGenerate }) {
     const ok = await confirm({ title: `${fmtMonth(T)} uchun hisoblar`, message: `${plan.length} ta o'quvchiga jami ${fmtMoney(sum(plan, 'total'))} hisob yoziladi.`, confirmText: 'Yaratish' })
     if (!ok) return
     try {
-      const r = generateInvoices(T, { groupId: group.id })
+      const r = await exec('invoices.generate', { period: T, groupId: group.id })
       toast.success(`${r.created} ta hisob yaratildi`)
     } catch (e) {
       toast.error(e.message)
@@ -501,9 +501,9 @@ export default function GroupDetail() {
   if (!group || !groupIds.has(group.id)) return <Empty title="Guruh topilmadi">Guruh o&apos;chirilgan yoki sizga ko&apos;rinmaydi. <Link to="/groups">Guruhlar ro&apos;yxati</Link></Empty>
 
   const canManage = teacherId == null
-  const setStatus = (status) => {
+  const setStatus = async (status) => {
     try {
-      saveGroup({ ...group, status }, null)
+      await exec('groups.setStatus', { id: group.id, status })
       toast.success(`Guruh holati: ${status}`)
     } catch (e) {
       toast.error(e.message)
@@ -513,7 +513,7 @@ export default function GroupDetail() {
     const ok = await confirm({ title: "Guruhni o'chirish", message: `«${group.name}» guruhi o'chiriladi. Darslar yoki o'quvchilar bog'langan bo'lsa, o'chirib bo'lmaydi — holatini «bekor» qiling.`, confirmText: "O'chirish", danger: true })
     if (!ok) return
     try {
-      remove('groups', group.id)
+      await deleteRow('groups', group.id)
       toast.success("Guruh o'chirildi")
       navigate('/groups')
     } catch (e) {

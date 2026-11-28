@@ -9,7 +9,10 @@
 // Moliya, ish haqi, xarajatlar, lidlar, jurnal — tegishli ruxsat bo'lmasa umuman yuborilmaydi.
 
 import { TABLES, TABLE } from '../src/db/schema.js'
-import { hasPerm } from '../src/lib/permissions.js'
+import { viewerContext } from '../src/lib/viewer.js'
+import { isBotToken } from '../src/logic/crm.js'
+
+export { viewerContext }
 
 // ---------- Qatorlarni "tozalash" (bir xil kirish uchun bir xil obyekt — diff tez ishlashi uchun) ----------
 const caches = new Map()
@@ -27,38 +30,13 @@ const noSalary = (e) => cached('emp', e, (r) => ({ ...r, salary_amount: null, sa
 const ids = (list, f = (r) => r.id) => new Set(list.map(f))
 const NONE = []
 
-/** So'rov egasining ruxsat konteksti; foydalanuvchi faol bo'lmasa — null */
-export function viewerContext(state, userId) {
-  const T = state.tables
-  const user = T.users.find((u) => u.id === userId)
-  if (!user || !user.is_active) return null
-  const role = T.roles.find((r) => r.id === user.role_id)
-  if (!role) return null
-  const perms = Array.isArray(role.permissions) ? role.permissions : []
-  const isAdmin = perms.includes('*')
-  const employee = T.employees.find((e) => e.user_id === user.id) || null
-  const student = T.students.find((s) => s.user_id === user.id) || null
-  const can = (k) => hasPerm(perms, k)
-  const allBranches = isAdmin || perms.includes('all_branches') || !user.branch_id
-  return {
-    user,
-    role,
-    perms,
-    can,
-    isAdmin,
-    employee,
-    student,
-    // Faqat kabinet ruxsati — o'quvchi rejimi (eng qattiq cheklov)
-    studentMode: !isAdmin && perms.every((p) => p === 'cabinet'),
-    // Auth.jsx dagi bilan bir xil: xodim yozuvi bo'lmasa -1 (hech narsa ko'rmaydi)
-    teacherId: !isAdmin && perms.includes('own_groups_only') ? (employee?.id ?? -1) : null,
-    branchId: allBranches ? null : user.branch_id,
-  }
-}
-
 function sanitizeMeta(meta, ctx) {
   const settings = { ...(meta.settings || {}) }
-  if (!ctx.can('settings')) delete settings.telegramToken
+  if (!ctx.can('settings')) {
+    // Tokenning o'zi emas, faqat «sozlangan» belgisi (xabarnomalar sahifasidagi ogohlantirish uchun)
+    settings.telegramConfigured = isBotToken(settings.telegramToken)
+    delete settings.telegramToken
+  }
   return { ...meta, settings }
 }
 

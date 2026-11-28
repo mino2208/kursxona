@@ -8,8 +8,8 @@ import { PageHeader, Panel, StatusBadge, Empty, KV, Badge } from '../components/
 import { TextInput } from '../components/Form.jsx'
 import { LessonModal, HomeworkModal } from '../forms/AcademicModals.jsx'
 import { useToast, useConfirm } from '../context/UI.jsx'
-import { update, remove } from '../db/store.js'
-import { lessonRoster, saveAttendance, lessonEnd, attendanceStats } from '../logic/academic.js'
+import { exec, deleteRow } from '../db/actions.js'
+import { lessonRoster, lessonEnd, attendanceStats } from '../logic/academic.js'
 import { today, isoWeekday, tsDate } from '../lib/dates.js'
 import { fmtDateLong, fmtTime, WEEKDAYS, fmtDateTime, relDay } from '../lib/format.js'
 
@@ -88,13 +88,13 @@ export default function LessonDetail() {
   const setNote = (sid, note) => setMarks((m) => ({ ...m, [sid]: { ...m[sid], note } }))
   const allPresent = () => setMarks((m) => Object.fromEntries(roster.map((s) => [s.id, { note: m[s.id]?.note || '', status: m[s.id]?.status || 'keldi' }])))
 
-  const save = () => {
+  const save = async () => {
     try {
-      saveAttendance(
-        lesson.id,
-        roster.map((s) => ({ student_id: s.id, status: marks[s.id]?.status || null, note: marks[s.id]?.note || null })),
-        { topic: topic || null },
-      )
+      await exec('attendance.save', {
+        lessonId: lesson.id,
+        entries: roster.map((s) => ({ student_id: s.id, status: marks[s.id]?.status || null, note: marks[s.id]?.note || null })),
+        topic: topic || null,
+      })
       toast.success(markedCount < roster.length ? `Saqlandi. ${roster.length - markedCount} ta o'quvchi belgilanmagan.` : 'Davomat saqlandi')
     } catch (e) {
       toast.error(e.message)
@@ -107,7 +107,7 @@ export default function LessonDetail() {
       if (!ok) return
     }
     try {
-      update('lessons', lesson.id, { status })
+      await exec('lessons.setStatus', { id: lesson.id, status })
       toast.success(status === 'bekor' ? 'Dars bekor qilindi' : 'Dars tiklandi')
     } catch (e) {
       toast.error(e.message)
@@ -118,7 +118,7 @@ export default function LessonDetail() {
     const ok = await confirm({ title: "Darsni o'chirish", message: "Dars va uning davomati o'chiriladi. Uy vazifasi berilgan bo'lsa, o'chirib bo'lmaydi.", confirmText: "O'chirish", danger: true })
     if (!ok) return
     try {
-      remove('lessons', lesson.id)
+      await deleteRow('lessons', lesson.id)
       toast.success("Dars o'chirildi")
       navigate(`/groups/${group.id}`)
     } catch (e) {

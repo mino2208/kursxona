@@ -10,7 +10,8 @@ import Modal from '../components/Modal.jsx'
 import { EntityModal, SelectInput, Checkbox, Field, NumberInput } from '../components/Form.jsx'
 import PaymentModal from '../forms/PaymentModal.jsx'
 import { useToast, useConfirm } from '../context/UI.jsx'
-import { paidByInvoice, planInvoices, generateInvoices, updateInvoice, deleteInvoice } from '../logic/finance.js'
+import { paidByInvoice, planInvoices } from '../logic/finance.js'
+import { exec } from '../db/actions.js'
 import { today, monthStart, addMonths } from '../lib/dates.js'
 import { fmtMoney, fmtMonth, fmtDate, sum } from '../lib/format.js'
 
@@ -28,14 +29,14 @@ function GenerateModal({ open, onClose, period, branchId }) {
     }
   }
   const { plan, skipped } = useMemo(() => (open ? planInvoices(period, { branchId, prorate }) : { plan: [], skipped: 0 }), [open, period, branchId, prorate])
-  const run = () => {
+  const run = async () => {
     const d = Number(dueDay)
     if (!Number.isInteger(d) || d < 1 || d > 28) {
       toast.error("To'lov kuni 1 dan 28 gacha bo'lsin")
       return
     }
     try {
-      const r = generateInvoices(period, { branchId, prorate, dueDay: d })
+      const r = await exec('invoices.generate', { period, branchId, prorate, dueDay: d })
       toast.success(`${r.created} ta hisob yaratildi, jami ${fmtMoney(r.total)}`)
       onClose()
     } catch (e) {
@@ -134,7 +135,7 @@ export default function Invoices() {
     const ok = await confirm({ title: "Hisobni o'chirish", message: `${i.s?.full_name}: ${fmtMonth(i.period_month)} uchun ${fmtMoney(i.total_amount)} hisob o'chiriladi.`, confirmText: "O'chirish", danger: true })
     if (!ok) return
     try {
-      deleteInvoice(i.id)
+      await exec('invoices.delete', { id: i.id })
       toast.success("Hisob o'chirildi")
     } catch (e) {
       toast.error(e.message)
@@ -233,7 +234,7 @@ export default function Invoices() {
           { name: 'due_date', label: "To'lov muddati", type: 'date' },
         ]}
         initial={edit ? { amount: edit.amount, discount_amount: edit.discount_amount, due_date: edit.due_date } : {}}
-        onSubmit={(v) => updateInvoice(edit.id, { amount: v.amount, discount_amount: v.discount_amount || 0, due_date: v.due_date })}
+        onSubmit={(v) => exec('invoices.update', { id: edit.id, amount: v.amount, discount_amount: v.discount_amount || 0, due_date: v.due_date })}
         successText="Hisob saqlandi"
       />
       <PaymentModal open={!!pay} onClose={() => setPay(null)} studentId={pay?.s?.id ?? null} invoiceId={pay?.id ?? null} />

@@ -7,6 +7,7 @@ import { useForm, FormFields, validateFields, cleanValues } from '../components/
 import { useAuth } from '../context/Auth.jsx'
 import { validatePassword } from '../logic/auth.js'
 import { SERVER_MODE } from '../lib/mode.js'
+import { setupServerDemo, setupServerRestore } from '../db/actions.js'
 
 function AuthArt() {
   return (
@@ -56,7 +57,8 @@ export default function Setup() {
     setBusy(true)
     setError(null)
     try {
-      await seedDemo()
+      if (SERVER_MODE) await setupServerDemo()
+      else await seedDemo()
     } catch (e) {
       setError(e.message)
       setBusy(false)
@@ -93,7 +95,8 @@ export default function Setup() {
     setError(null)
     try {
       const json = JSON.parse(await file.text())
-      await importData(json)
+      if (SERVER_MODE) await setupServerRestore(json)
+      else await importData(json)
     } catch (e) {
       setError(e instanceof SyntaxError ? 'Fayl JSON formatida emas' : e.message)
       setBusy(false)
@@ -115,25 +118,21 @@ export default function Setup() {
               </p>
               {error && <div className="form-error">{error}</div>}
               <div className="setup-options">
-                {!SERVER_MODE && (
-                  <button type="button" className="setup-option" onClick={runDemo} disabled={busy}>
-                    <b>{busy ? 'Tayyorlanmoqda…' : "Demo ma'lumotlar bilan ko'rish"}</b>
-                    <span>2 filial, 8 guruh, 50 o&apos;quvchi, darslar, to&apos;lovlar va qarzdorlar — hammasini sinab ko&apos;rish uchun.</span>
-                  </button>
-                )}
+                <button type="button" className="setup-option" onClick={runDemo} disabled={busy}>
+                  <b>{busy ? 'Tayyorlanmoqda…' : "Demo ma'lumotlar bilan ko'rish"}</b>
+                  <span>2 filial, 8 guruh, 50 o&apos;quvchi, darslar, to&apos;lovlar va qarzdorlar — hammasini sinab ko&apos;rish uchun.</span>
+                </button>
                 <button type="button" className="setup-option" onClick={() => setMode('clean')} disabled={busy}>
                   <b>O&apos;z markazim bilan boshlash</b>
                   <span>Bo&apos;sh baza: markaz nomi, filial va administrator hisobini yaratasiz.</span>
                 </button>
-                {!SERVER_MODE && (
-                  <button type="button" className="setup-option" onClick={() => fileRef.current?.click()} disabled={busy}>
-                    <b>
-                      <Upload size={16} style={{ display: 'inline', verticalAlign: -2, marginRight: 6 }} />
-                      Zaxira nusxadan tiklash
-                    </b>
-                    <span>Avval «Sozlamalar»dan yuklab olingan .json faylni tanlang.</span>
-                  </button>
-                )}
+                <button type="button" className="setup-option" onClick={() => fileRef.current?.click()} disabled={busy}>
+                  <b>
+                    <Upload size={16} style={{ display: 'inline', verticalAlign: -2, marginRight: 6 }} />
+                    Zaxira nusxadan tiklash
+                  </b>
+                  <span>Avval «Sozlamalar»dan yuklab olingan .json faylni tanlang.</span>
+                </button>
                 <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(e) => runImport(e.target.files?.[0])} />
               </div>
             </>

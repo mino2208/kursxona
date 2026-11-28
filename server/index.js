@@ -10,6 +10,7 @@ import { createEngine } from './engine.js'
 import { createAuth } from './auth.js'
 import { createStreamHub } from './stream.js'
 import { createCommandRoutes } from './commands.js'
+import { createAdminRoutes } from './admin.js'
 import { ensureLessonHorizon } from '../src/logic/academic.js'
 import { today } from '../src/lib/dates.js'
 import { sendJSON, staticHandler, HttpError, SECURITY_HEADERS } from './http.js'
@@ -36,7 +37,7 @@ function checkOrigin(req) {
   if (!allowed.includes(host)) throw new HttpError(403, "Boshqa saytdan yuborilgan so'rov rad etildi")
 }
 
-export async function createServer({ pool = createPool(), distDir = path.join(ROOT, 'dist'), log = console, now, maintain = true } = {}) {
+export async function createServer({ pool = createPool(), distDir = path.join(ROOT, 'dist'), backupDir = process.env.BACKUP_DIR || path.join(ROOT, 'backups'), log = console, now, maintain = true } = {}) {
   const engine = createEngine(pool, { log })
   const info = await engine.start()
   const auth = createAuth({ pool, engine, log, now })
@@ -63,6 +64,7 @@ export async function createServer({ pool = createPool(), distDir = path.join(RO
     'GET /api/health': async () => ({ ok: true }),
     ...auth.routes,
     ...createCommandRoutes({ engine, auth, log }),
+    ...createAdminRoutes({ engine, auth, hub, backupDir, log }).routes,
     'GET /api/events': (req, res) => hub.handle(req, res),
   }
 

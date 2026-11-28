@@ -143,6 +143,10 @@ export function createStreamHub({ engine, auth, pool, log = console }) {
   return {
     handle,
     size: () => conns.size,
+    /** Butun baza almashtirilganda — hamma qayta kirsin */
+    logoutAll(reason = 'reset') {
+      for (const conn of Array.from(conns)) logout(conn, reason)
+    },
     stop() {
       clearInterval(recheck)
       for (const conn of Array.from(conns)) close(conn)

@@ -20,7 +20,7 @@ Bu loyiha claude.ai suhbatida boshlangan va Claude Code'da davom ettirish uchun 
 ```bash
 npm install
 npm run dev        # http://localhost:5173  (tarmoqdan: npm run dev -- --host)
-npm test           # node --test tests/*.test.js — 60 ta test (46 tasi server; kursxona_test* bazalari avtomatik)
+npm test           # node --test tests/*.test.js — 66 ta test (52 tasi server; kursxona_test* bazalari avtomatik)
 npm run lint       # ESLint: React + React Hooks (v7) qoidalari
 npm run build      # dist/
 npm run preview    # build'ni tekshirish (http://localhost:4173)
@@ -53,8 +53,9 @@ npm run cli -- yordam   # holat | demo | import f.json | export f.json | parol +
 - **Yozuvlar — faqat buyruqlar orqali.** `src/commands/index.js` (47 ta: `allow(ctx,args)` + `run(args,ctx)`), sahifalar `src/db/actions.js` dagi `exec(nom, args)`, `saveRow`, `deleteRow`, `changeOwnPassword` ni chaqiradi (Promise). Lokal rejimda o'sha buyruq brauzerda, serverda `POST /api/cmd` (`server/commands.js`). Yangi yozuv amali = yangi buyruq; sahifada `insert/update/transaction` ishlatmang (server rejimida `setReadOnly` xato beradi).
 - Server qo'shimcha tekshiruvi `verifyScope`: o'zgargan har qator (va FK'lari) foydalanuvchiga ko'rinadigan bo'lishi shart; sozlamalar faqat `settings.update`. Huquqni oshirishga qarshi: admin bo'lmagan xodim o'zida yo'q ruxsatli rolni bera/o'zgartira olmaydi (`cabinet`, `own_groups_only` — cheklovchi, hisobga olinmaydi). «Kim bajardi» maydonlari (`received_by`, `created_by`, `marked_by`, `checked_by`) sessiyadan.
 - Buyruq javobi `{ result, seq }`; brauzer `waitForSeq` bilan natija SSE orqali kelguncha kutadi (keyin yangi yozuv sahifasiga o'tish xavfsiz). Parol almashtirilsa sessiyalar yopiladi (`ctx.after({revokeUser})`). Telegram — `POST /api/telegram/send` (token brauzerga berilmaydi; boshqalarga `settings.telegramConfigured`).
+- `server/admin.js` (faqat `*` admin): `POST /api/admin/backup {format: json|sql|schema}` (JSON — parol xeshlari bilan to'liq), `/api/admin/restore {data}`, `/api/admin/demo`, `/api/admin/wipe {confirm:"O'CHIRISH"}`; tizim bo'sh bo'lsa `/api/setup/demo`, `/api/setup/restore`. Har biridan oldin avto-zaxira `backups/avto-*.json` (oxirgi 30 ta, `BACKUP_DIR`), keyin barcha sessiyalar yopiladi (`hub.logoutAll`). Sozlamalar/Setup sahifalari server rejimida shularni chaqiradi (`src/db/actions.js`).
 - Testlar: `tests/helpers/pgtest.js` — har test fayliga alohida baza (`kursxona_test`, `kursxona_test_auth`), node --test fayllarni parallel ishlatadi.
-- Bosqichlar: 1) asos ✅ 2) kirish/sessiya ✅ 3) ruxsat bo'yicha o'qish + jonli yangilanish ✅ 4) yozuvlar server buyruqlari orqali ✅ 5) Telegram/import/demo serverda 6) systemd, pg_dump zaxira, tarmoqdan kirish.
+- Bosqichlar: 1) asos ✅ 2) kirish/sessiya ✅ 3) ruxsat bo'yicha o'qish + jonli yangilanish ✅ 4) yozuvlar server buyruqlari orqali ✅ 5) zaxira/tiklash/demo/tozalash serverda ✅ 6) systemd, pg_dump zaxira, tarmoqdan kirish.
 
 ## Arxitektura
 

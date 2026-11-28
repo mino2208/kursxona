@@ -40,6 +40,26 @@ const persistAdapter = {
 }
 
 // ---------- API ----------
+/** Javobni matn sifatida qaytaradi (zaxira fayllari uchun) */
+export async function apiText(path, body) {
+  let res
+  try {
+    res = await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) })
+  } catch {
+    throw new DbError("Server bilan aloqa yo'q. Internet ulanishini tekshirib, qayta urinib ko'ring.", { code: 'network' })
+  }
+  if (!res.ok) {
+    let data = null
+    try {
+      data = await res.json()
+    } catch {
+      /* JSON emas */
+    }
+    throw new DbError(data?.error || `Server xatosi (${res.status})`, { code: String(res.status) })
+  }
+  return res.text()
+}
+
 export async function api(method, path, body) {
   let res
   try {

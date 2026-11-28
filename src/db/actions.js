@@ -8,7 +8,9 @@ import { transaction, getState, getActor, find, DbError } from './store.js'
 import { viewerContext } from '../lib/viewer.js'
 import { verifyPassword, setPassword } from '../logic/auth.js'
 import { SERVER_MODE } from '../lib/mode.js'
-import { api, waitForSeq } from './remote.js'
+import { api, apiText, waitForSeq, refreshSession } from './remote.js'
+import { downloadText } from '../lib/download.js'
+import { today } from '../lib/dates.js'
 
 export async function exec(name, args = {}) {
   if (SERVER_MODE) {
@@ -48,3 +50,27 @@ export async function sendTelegramViaServer(id) {
   const res = await api('POST', '/api/telegram/send', { id })
   await waitForSeq(res.seq)
 }
+
+// ---------- Butun baza (server rejimi, faqat administrator) ----------
+const FILES = {
+  json: { name: () => `kursxona-zaxira-${today()}.json`, type: 'application/json' },
+  sql: { name: () => `kursxona-baza-${today()}.sql`, type: 'application/sql' },
+  schema: { name: () => `kursxona-sxema-${today()}.sql`, type: 'application/sql' },
+}
+/** Serverdan to'liq zaxira (parollar xeshi bilan) yoki SQL faylni yuklab oladi */
+export async function downloadServerBackup(format = 'json') {
+  const f = FILES[format] || FILES.json
+  downloadText(f.name(), await apiText('/api/admin/backup', { format }), f.type)
+}
+
+// Bu amallardan keyin server barcha sessiyalarni yopadi — sessiya holatini yangilaymiz
+async function afterReset(res) {
+  await refreshSession().catch(() => {})
+  return res
+}
+export const restoreServerBackup = (data) => api('POST', '/api/admin/restore', { data }).then(afterReset)
+export const loadServerDemo = () => api('POST', '/api/admin/demo', {}).then(afterReset)
+export const wipeServer = (confirm) => api('POST', '/api/admin/wipe', { confirm }).then(afterReset)
+/** Sozlash oynasidan (tizim bo'sh bo'lganda) */
+export const setupServerDemo = () => api('POST', '/api/setup/demo', {}).then(afterReset)
+export const setupServerRestore = (data) => api('POST', '/api/setup/restore', { data }).then(afterReset)

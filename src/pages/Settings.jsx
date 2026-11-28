@@ -9,6 +9,7 @@ import { useToast, useConfirm } from '../context/UI.jsx'
 import { exportData, importData, replaceState, emptyState, getState, storageEstimate } from '../db/store.js'
 import { exec } from '../db/actions.js'
 import { SERVER_MODE } from '../lib/mode.js'
+import { downloadServerBackup, restoreServerBackup, loadServerDemo, wipeServer } from '../db/actions.js'
 import { seedDemo } from '../db/seed.js'
 import { fullSQL } from '../db/sql.js'
 import { TABLES } from '../db/schema.js'
@@ -23,7 +24,9 @@ export default function Settings() {
   const settings = useSettings()
   const meta = useMeta()
   const status = usePersistStatus()
-  const { logout } = useAuth()
+  const { logout, isAdmin } = useAuth()
+  // Butun baza bilan ishlash: lokal rejimda — har kim, server rejimida — faqat administrator
+  const canData = !SERVER_MODE || isAdmin
   const toast = useToast()
   const confirm = useConfirm()
   const fileRef = useRef(null)
@@ -84,13 +87,23 @@ export default function Settings() {
     }
   }
 
-  const exportJson = () => {
-    downloadText(`kursxona-zaxira-${today()}.json`, JSON.stringify(exportData()), 'application/json')
-    toast.success('Zaxira nusxa yuklab olindi')
+  const exportJson = async () => {
+    try {
+      if (SERVER_MODE) await downloadServerBackup('json')
+      else downloadText(`kursxona-zaxira-${today()}.json`, JSON.stringify(exportData()), 'application/json')
+      toast.success('Zaxira nusxa yuklab olindi')
+    } catch (e) {
+      toast.error(e.message)
+    }
   }
 
-  const exportSql = (withData) => {
-    downloadText(`kursxona-${withData ? 'baza' : 'sxema'}-${today()}.sql`, fullSQL(getState(), { withData }), 'application/sql')
+  const exportSql = async (withData) => {
+    try {
+      if (SERVER_MODE) await downloadServerBackup(withData ? 'sql' : 'schema')
+      else downloadText(`kursxona-${withData ? 'baza' : 'sxema'}-${today()}.sql`, fullSQL(getState(), { withData }), 'application/sql')
+    } catch (e) {
+      toast.error(e.message)
+    }
   }
 
   const doImport = async (file) => {
@@ -102,11 +115,19 @@ export default function Settings() {
       toast.error('Fayl JSON formatida emas')
       return
     }
-    const ok = await confirm({ title: 'Zaxira nusxani tiklash', message: `Hozirgi barcha ma'lumotlar «${file.name}» fayldagi ma'lumotlar bilan almashtiriladi. Davom etishdan oldin joriy holatni yuklab olishni tavsiya qilamiz.`, confirmText: 'Tiklash', danger: true })
+    const ok = await confirm({
+      title: 'Zaxira nusxani tiklash',
+      message: SERVER_MODE
+        ? `Serverdagi barcha ma'lumotlar «${file.name}» fayldagi ma'lumotlar bilan almashtiriladi. Joriy holat serverda avtomatik saqlab qo'yiladi. Barcha xodimlar (siz ham) tizimdan chiqadi.`
+        : `Hozirgi barcha ma'lumotlar «${file.name}» fayldagi ma'lumotlar bilan almashtiriladi. Davom etishdan oldin joriy holatni yuklab olishni tavsiya qilamiz.`,
+      confirmText: 'Tiklash',
+      danger: true,
+    })
     if (!ok) return
     setBusy(true)
     try {
-      await importData(json)
+      if (SERVER_MODE) await restoreServerBackup(json)
+      else await importData(json)
       toast.success("Ma'lumotlar tiklandi")
     } catch (e) {
       toast.error(e.message)
@@ -116,12 +137,15 @@ export default function Settings() {
   }
 
   const reloadDemo = async () => {
-    const ok = await confirm({ title: "Demo ma'lumotlarni yuklash", message: "Barcha joriy ma'lumotlar o'chirilib, demo ma'lumotlar bugungi sanaga nisbatan qayta yaratiladi. Siz tizimdan chiqasiz.", confirmText: 'Yuklash', danger: true })
+    const ok = await confirm({ title: "Demo ma'lumotlarni yuklash", message: SERVER_MODE ? "Serverdagi barcha ma'lumotlar demo ma'lumotlar bilan almashtiriladi (joriy holat serverda avtomatik saqlanadi). Barcha xodimlar tizimdan chiqadi." : "Barcha joriy ma'lumotlar o'chirilib, demo ma'lumotlar bugungi sanaga nisbatan qayta yaratiladi. Siz tizimdan chiqasiz.", confirmText: 'Yuklash', danger: true })
     if (!ok) return
     setBusy(true)
     try {
-      await seedDemo()
-      logout()
+      if (SERVER_MODE) await loadServerDemo()
+      else {
+        await seedDemo()
+        logout()
+      }
     } catch (e) {
       toast.error(e.message)
       setBusy(false)
@@ -131,8 +155,11 @@ export default function Settings() {
   const doWipe = async () => {
     setBusy(true)
     try {
-      await replaceState(emptyState())
-      logout()
+      if (SERVER_MODE) await wipeServer(wipeText)
+      else {
+        await replaceState(emptyState())
+        logout()
+      }
     } catch (e) {
       toast.error(e.message)
       setBusy(false)
@@ -185,12 +212,15 @@ export default function Settings() {
             {status.error && <div className="form-error">{status.error}</div>}
             {SERVER_MODE ? (
               <p className="small muted">
-                Ma&apos;lumotlar serverdagi PostgreSQL bazasida saqlanadi va barcha xodimlar uchun umumiy. Zaxira nusxa olish va tiklash hozircha serverning o&apos;zida: <span className="mono">npm run cli -- export zaxira.json</span>
+                Ma&apos;lumotlar serverdagi PostgreSQL bazasida saqlanadi va barcha xodimlar uchun umumiy.{' '}
+                {isAdmin
+                  ? "Zaxira nusxa parollar xeshi bilan to'liq olinadi — faylni xavfsiz joyda saqlang. Xavfli amallardan oldin server joriy holatni o'zi ham saqlab qo'yadi (backups/ papkasi)."
+                  : "Zaxira olish va tiklash faqat administrator uchun."}
               </p>
             ) : (
               <p className="small muted">Ma&apos;lumotlar shu brauzerda saqlanadi. Muntazam (masalan, har hafta) zaxira nusxa oling — brauzer tozalansa yoki kompyuter almashsa, shu fayldan tiklaysiz.</p>
             )}
-            {!SERVER_MODE && (
+            {canData && (
               <div className="row">
                 <button type="button" className="btn btn-primary" onClick={exportJson}>
                   <Download /> Zaxira nusxa (JSON)
@@ -212,10 +242,12 @@ export default function Settings() {
             )}
           </div>
         </Panel>
-        {!SERVER_MODE && (
+        {canData && (
           <Panel title="PostgreSQL ga ko'chirish">
             <div className="stack" style={{ gap: 12 }}>
-              <p className="muted small">Server (backend) ulashda: SQL faylda jadvallar, cheklovlar, indekslar va joriy ma&apos;lumotlar bor. Ishga tushirish: <span className="mono">psql -d kursxona -f fayl.sql</span></p>
+              <p className="muted small">
+                {SERVER_MODE ? 'Boshqa PostgreSQL serverga ko‘chirish yoki tahlil uchun' : 'Server (backend) ulashda'}: SQL faylda jadvallar, cheklovlar, indekslar va joriy ma&apos;lumotlar bor. Ishga tushirish (bo&apos;sh bazada): <span className="mono">psql -d yangi_baza -f fayl.sql</span>
+              </p>
               <div className="row">
                 <button type="button" className="btn" onClick={() => exportSql(true)}>
                   <Database /> Sxema va ma&apos;lumotlar (.sql)
@@ -228,7 +260,7 @@ export default function Settings() {
           </Panel>
         )}
       </div>
-      {!SERVER_MODE && (
+      {canData && (
         <Panel title="Xavfli amallar">
           <div className="row-between">
             <div>
